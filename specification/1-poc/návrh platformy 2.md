@@ -4,16 +4,16 @@
 
 Platforma bude jedno monorepo se samostatnými projekty v různých jazycích.
 
-- **C# Aspire AppHosty** skládají konkrétní aplikace a agentní flows.
+- **Aspire AppHosty v C#** skládají konkrétní aplikace a agentní flows.
 - **AgentPlatform.Hosting** obsahuje znovupoužitelnou registraci a
   konfiguraci komponent pro AppHosty.
-- **Sdílené služby** běží jednou v Podman kontejnerech a více AppHostů
+- **Sdílené služby** běží jednou v kontejnerech Podmanu a více AppHostů
   se k nim připojuje.
 - **Workflow a služby** mohou být v C#/.NET, TypeScriptu/Node.js
   nebo Pythonu.
 - **Znalosti** jsou v odděleném adresáři monorepa, nezávisle na frameworku.
 
-Existující Podman Compose konfigurace pro LiteLLM zůstává zachována.
+Existující konfigurace Podman Compose pro LiteLLM zůstává zachována.
 LiteLLM používá již existující llama.cpp na hostiteli macOS.
 **Nenasazujeme Ollamu ani další model server.**
 
@@ -24,38 +24,37 @@ LiteLLM používá již existující llama.cpp na hostiteli macOS.
 ```text
 agent-platform/
 ├── apphosts/
-│   ├── Research.AppHost/              # C#: research flows
-│   ├── Review.AppHost/                # C#: review flows
+│   ├── Research.AppHost/              # C#: flows pro research
+│   ├── Review.AppHost/                # C#: flows pro review
 │   └── Experiments.AppHost/           # C#: experimenty
 │
 ├── hosting/
 │   └── AgentPlatform.Hosting/         # C#: opakovaná registrace komponent
 │
 ├── infrastructure/
-│   ├── litellm/                       # existující Podman Compose + config
+│   ├── litellm/                       # existující konfigurace Podman Compose
 │   ├── qdrant/                        # definice sdíleného Qdrantu
 │   └── shared-services/               # konfigurace sdílených MCP serverů
 │
 ├── services/
-│   ├── knowledge-mcp-python/          # samostatný Python projekt
-│   ├── jira-mcp-typescript/           # samostatný Node.js projekt
-│   └── ingestion-python/              # samostatný Python projekt
+│   ├── knowledge-mcp-python/          # samostatný projekt v Pythonu
+│   ├── jira-mcp-typescript/           # samostatný projekt v Node.js
+│   └── ingestion-python/              # samostatný projekt v Pythonu
 │
 ├── workflows/
-│   ├── research-langgraph-python/     # samostatný Python projekt
-│   ├── review-agent-framework-dotnet/ # samostatný .NET projekt
-│   └── research-langgraph-typescript/ # samostatný Node.js projekt
+│   ├── research-langgraph-python/     # samostatný projekt v Pythonu
+│   ├── review-agent-framework-dotnet/ # samostatný projekt v .NET
+│   └── research-langgraph-typescript/ # samostatný projekt v Node.js
 │
 ├── packages/
-│   ├── knowledge-loader-python/       # samostatný Python balíček
-│   ├── knowledge-loader-dotnet/       # případný .NET adaptér
+│   ├── knowledge-loader-python/       # samostatný balíček v Pythonu
+│   ├── knowledge-loader-dotnet/       # případný adaptér pro .NET
 │   └── contracts/                     # schémata a jazykové adaptéry
 │
 ├── knowledge/
 │   ├── instructions/
 │   ├── skills/
-│   ├── agents/
-│   └── profiles/
+│   └── agents/
 │
 ├── datasets/
 │   ├── research-documents/            # samostatný datový projekt/balíček
@@ -76,8 +75,8 @@ Konkrétní podoba projektu závisí na jazyce:
 - datasety: manifest, verze a pravidla pro distribuci;
 - integrační testy: vlastní projekt a závislosti.
 
-**Referencování projektu do AppHostu nemusí být vždy `.NET ProjectReference`.**
-.NET projekty lze napojit jako .NET projekty; Python, Node.js a další
+**Referencování projektu do AppHostu nemusí být vždy `ProjectReference` z .NET.**
+Projekty v .NET lze napojit jako projekty .NET; Python, Node.js a další
 komponenty se podle potřeby registrují jako aplikace nebo image.
 Důležitý je společný kontrakt registrace, nikoli stejný formát projektu.
 
@@ -119,9 +118,9 @@ Pouze dostanou jejich endpointy a ověří jejich dostupnost.
 
 ### Konkrétní návrh
 
-- Existující LiteLLM Compose zůstává zdrojem pravdy pro LiteLLM.
+- Existující konfigurace Compose pro LiteLLM zůstává zdrojem pravdy.
 - Qdrant spravuje samostatná definice sdílené infrastruktury.
-- Shared MCP servery se k infrastruktuře přidají, až budou potřeba.
+- Sdílené MCP servery se k infrastruktuře přidají, až budou potřeba.
 - Společný příkaz nebo skript pro lokální prostředí zajistí spuštění
   požadovaných služeb přes jejich vlastníka.
 - AppHost při startu ověří dostupnost služeb, které vyžaduje.
@@ -130,7 +129,7 @@ Pouze dostanou jejich endpointy a ověří jejich dostupnost.
 Skript musí používat **stabilní identitu projektů a služeb** v Compose,
 nikoli pouze zjištění, že na nějakém portu odpovídá proces. Volání
 `up` je potřeba navrhnout jako opakovatelnou operaci nad stejným
-Compose projektem a ověřit jeho chování s konkrétním Podman providerem.
+Compose projektem a ověřit jeho chování s konkrétním providerem Podmanu.
 
 > Kontrola „is alive → když ne, spusť“ provedená nezávisle každým
 > AppHostem není sama o sobě bezpečná: dva AppHosty mohou současně
@@ -158,7 +157,7 @@ a aktualizaci provést jen podle předem stanovené politiky.
 | ---------- | ---------------------- | ------------------------------------------------------------ |
 | LiteLLM    | HTTP endpoint odpovídá | požadovaný alias existuje; zvlášť ověřit dostupnost backendu |
 | Qdrant     | endpoint odpovídá      | dostupná kolekce a kompatibilní konfigurace                  |
-| MCP server | HTTP endpoint odpovídá | MCP handshake a dostupnost požadovaných nástrojů             |
+| MCP server | HTTP endpoint odpovídá | handshake protokolu MCP a dostupnost požadovaných nástrojů             |
 
 Pouhé **alive** neprokazuje, že je stažený model, vytvořený index
 nebo dostupný backend llama.cpp. Proto rozlišujeme:
@@ -172,24 +171,24 @@ nebo dostupný backend llama.cpp. Proto rozlišujeme:
 
 ## 4. Více Aspire AppHostů
 
-Každý AppHost je samostatný C# projekt a vybírá vlastní kombinaci
+Každý AppHost je samostatný projekt v C# a vybírá vlastní kombinaci
 agentních flows a dalších komponent.
 
 ### Příklad
 
 | AppHost               | Workflow                      | Sdílené služby                 |
 | --------------------- | ----------------------------- | ------------------------------ |
-| `Research.AppHost`    | LangGraph research            | LiteLLM, Qdrant, knowledge MCP |
-| `Review.AppHost`      | review agent                  | LiteLLM, vybrané MCP servery   |
+| `Research.AppHost`    | research v LangGraph          | LiteLLM, Qdrant, knowledge MCP |
+| `Review.AppHost`      | agent pro review              | LiteLLM, vybrané MCP servery   |
 | `Experiments.AppHost` | několik experimentálních flow | LiteLLM, případně Qdrant       |
 
 AppHost používá `AgentPlatform.Hosting`, které poskytuje například:
 
-- registraci externího LiteLLM endpointu;
-- registraci externího Qdrant endpointu;
-- registraci nebo konfiguraci sdíleného MCP endpointu;
+- registraci externího endpointu LiteLLM;
+- registraci externího endpointu Qdrant;
+- registraci nebo konfiguraci endpointu sdíleného MCP serveru;
 - předání konfigurace do workflow;
-- registraci konkrétních workflow projektů;
+- registraci konkrétních projektů workflow;
 - společná pravidla health checků a pojmenování.
 
 **Důležité:** znovupoužitelná registrace externí služby neznamená,
@@ -213,7 +212,7 @@ Research AppHost:
       project = research-langgraph-python,
       llm = shared.litellm,
       knowledge = shared.knowledgeMcp,
-      profile = local-research
+      agent = local-researcher
   )
 ```
 
@@ -224,7 +223,7 @@ podle použité verze Aspire.
 
 ## 5. AgentPlatform.Hosting
 
-`AgentPlatform.Hosting` je .NET knihovna používaná více AppHosty.
+`AgentPlatform.Hosting` je knihovna pro .NET používaná více AppHosty.
 
 ```text
 AgentPlatform.Hosting/
@@ -254,10 +253,10 @@ AgentPlatform.Hosting/
 - interní logiku workflow;
 - obsah promptů;
 - spouštění nebo zastavování sdílených služeb každým AppHostem;
-- vlastnictví LiteLLM Compose konfigurace;
+- vlastnictví konfigurace Compose pro LiteLLM;
 - univerzální abstrakci všech databází a agentních frameworků.
 
-Pro polyglot projekty je potřeba rozhodnout, zda je AppHost v lokálním
+Pro projekty v různých jazycích je potřeba rozhodnout, zda je AppHost v lokálním
 vývoji spustí jako lokální proces, nebo jako vlastní kontejner.
 V obou případech musí dostat správné endpointy pro své prostředí.
 
@@ -269,21 +268,21 @@ Nejdůležitější je rozlišit, **odkud se klient připojuje**:
 
 | Klient                       | Typická síťová situace                     |
 | ---------------------------- | ------------------------------------------ |
-| AppHost na macOS hostiteli   | může používat hostitelský publikovaný port |
+| AppHost na hostiteli macOS    | může používat port publikovaný na hostitele |
 | Workflow v kontejneru        | jeho `localhost` je daný kontejner         |
 | DevContainer                 | jeho `localhost` je DevContainer           |
-| Kontejner v jiné Podman síti | nemusí vidět DNS jména z první sítě        |
+| Kontejner v jiné síti Podmanu | nemusí vidět DNS jména z první sítě         |
 
 Doporučený návrh:
 
 - externí endpointy předávat konfigurací;
-- pro klienty v kontejnerech použít společnou Podman síť
-  se stabilními názvy: agent-platform-shared;
-- ověřit přístup z LiteLLM kontejneru k llama.cpp na macOS;
+- pro klienty v kontejnerech použít společnou síť Podmanu
+  `agent-platform-shared` se stabilními názvy;
+- ověřit přístup z kontejneru LiteLLM k llama.cpp na hostiteli macOS;
 - nepublikovat služby zbytečně do veřejné sítě;
 - vypisovat do diagnostiky používané endpointy bez tajných údajů.
 
-Konkrétní hostitelské jméno pro přístup z Podman VM na macOS
+Konkrétní jméno hostitele pro přístup z virtuálního stroje Podmanu na macOS
 závisí na nastavení a verzi Podmanu. Nepředpokládat, že `localhost`
 nebo jedno pevné jméno bude fungovat ve všech prostředích.
 
@@ -292,32 +291,56 @@ kontejner, může stejná služba potřebovat různé adresy podle místa klient
 
 ---
 
-## 7. První řez: `local-research`
+## 7. První řez: `review`
+
+Prvním řezem je jednoduché **flow v LangGraph pro code review
+komponent v Reactu**. Cílem je ověřit celý řetězec AppHost → workflow →
+LiteLLM → model a načítání znalostí, nikoli kvalitu review.
+
+### Rozsah
+
+- vstup: cesta k jednomu nebo více souborům `.tsx`/`.jsx`;
+- jeden skill: **Props komponenty musí být typované**
+  (explicitní interface nebo type pro props, žádné implicitní `any`);
+- výstup: seznam nálezů ve strukturovaném formátu
+  (soubor, řádek, pravidlo, popis, návrh opravy) a čitelný souhrn.
+
+Mimo rozsah prvního řezu:
+
+- Qdrant, ingestion a knowledge MCP;
+- více skills a jejich výběr podle obsahu;
+- komentáře do pull requestu nebo napojení na Git hosting;
+- automatické opravy kódu.
 
 ### Sdílená infrastruktura
 
-Na začátku startujeme pouze:
+Potřebujeme pouze **LiteLLM** (viz kapitola 3), za kterým je existující
+**llama.cpp na hostiteli macOS**, případně model `copilot`.
+Životní cyklus llama.cpp první řez nespravuje.
 
-1. **LiteLLM** pomocí existující Podman Compose konfigurace.
-2. **Qdrant** pomocí samostatné definice sdílené infrastruktury.
+### Flow
 
-Za LiteLLM je existující **llama.cpp na hostiteli macOS**.
-Jeho životní cyklus první řez nespravuje.
-
-Knowledge MCP server přidáme až po jeho implementaci; pak bude
-sdílenou službou spravovanou stejným principem jako ostatní MCP servery.
+```text
+1. load_agent       načte definici agenta a jeho skill z knowledge/
+2. read_sources     načte zadané soubory komponent
+3. review           pro každou komponentu zavolá model přes LiteLLM
+                    s instrukcemi skillu
+4. validate_output  ověří strukturu nálezů; při chybě omezené opakování
+5. report           sestaví výsledný seznam nálezů a souhrn
+```
 
 ### Projekty prvního řezu
 
 ```text
-Research.AppHost
-AgentPlatform.Hosting
-research-langgraph-python
-knowledge-loader-python
-knowledge-mcp-python
-ingestion-python
+Review.AppHost                  # C#: registrace LiteLLM a flow pro review
+AgentPlatform.Hosting           # C#: registrace LiteLLM a workflow
+review-langgraph-python         # LangGraph flow
+knowledge-loader-python         # načtení agenta a skillu
 knowledge/
-research-documents/
+├── skills/react-typed-props/   # jediný skill prvního řezu (SKILL.md)
+└── agents/react-reviewer.yaml # agent (Open Agent Spec)
+datasets/review-react-samples/  # komponenty s/bez typovaných props
+                                # a očekávané nálezy
 integration tests
 ```
 
@@ -326,17 +349,18 @@ integration tests
 ```text
 1. Ověřit, že llama.cpp na hostiteli odpovídá.
 2. Spustit nebo znovu použít LiteLLM.
-3. Spustit nebo znovu použít Qdrant.
-4. Po implementaci spustit nebo znovu použít knowledge MCP.
-5. Spustit Research.AppHost.
-6. AppHost ověří požadované sdílené služby.
-7. AppHost spustí research workflow.
-8. Indexaci dokumentů spustit explicitně jako samostatný job.
+3. Spustit Review.AppHost.
+4. AppHost ověří dostupnost LiteLLM a požadovaného modelového aliasu.
+5. AppHost spustí workflow pro review nad zadanými soubory.
+6. Výsledek porovnat s očekávanými nálezy v datasets/review-react-samples.
 ```
 
-Bootstrap může zjednodušit kroky 2–4 do jedné operace.
-Nesmí ale znovu vytvářet již běžící instance ani zastavovat služby
-používané jiným AppHostem.
+### Kritéria hotovosti
+
+- komponenta s netypovanými props vrátí nález s odkazem na skill;
+- komponenta s typovanými props nevrátí nález tohoto pravidla;
+- běh zaznamená verzi nebo hash načtené definice agenta a skillu;
+- nedostupný LiteLLM nebo model vrátí srozumitelnou chybu.
 
 ---
 
@@ -348,113 +372,160 @@ Znalosti jsou součástí monorepa, ale nejsou součástí AppHostu:
 knowledge/
 ├── instructions/
 ├── skills/
-├── agents/
-└── profiles/
+│   └── <název-skillu>/
+│       ├── SKILL.md
+│       ├── scripts/        # volitelné
+│       ├── references/     # volitelné
+│       └── assets/         # volitelné
+└── agents/
+    └── <název-agenta>.yaml
 ```
+
+### Formát skills
+
+Skills používají otevřený standard
+[Agent Skills](https://agentskills.io/specification):
+
+- skill je adresář s povinným souborem `SKILL.md`;
+- `SKILL.md` začíná YAML frontmatterem s povinnými poli `name`
+  a `description`, následuje Markdown s instrukcemi;
+- `name` obsahuje jen malá písmena, číslice a pomlčky a musí se shodovat
+  s názvem adresáře;
+- `description` popisuje, co skill dělá a kdy se má použít;
+- volitelně `license`, `compatibility`, `metadata` a `allowed-tools`;
+- doplňkové soubory patří do `scripts/`, `references/` a `assets/`.
+
+Příklad pro první řez:
+
+```markdown
+---
+name: react-typed-props
+description: Kontroluje, že props React komponent mají explicitní typ
+  (interface nebo type) a nepoužívají implicitní any. Použij při code
+  review souborů .tsx a .jsx.
+metadata:
+  version: "1"
+---
+
+# Typované props
+...
+```
+
+### Formát agentů
+
+Agenti používají **Open Agent Spec**
+([oracle/agent-spec](https://github.com/oracle/agent-spec)),
+deklarativní formát nezávislý na frameworku:
+
+- jeden agent = jeden YAML soubor s `component_type: Agent`;
+- hlavní pole: `name`, `description`, `system_prompt`, `inputs`,
+  `outputs`, `tools`, `llm_config`, `metadata` a `agentspec_version`;
+- `llm_config` se v souboru agenta neuvádí přímo, ale jako
+  `$component_ref: llm_config`; konkrétní `OpenAiCompatibleConfig`
+  s adresou LiteLLM a modelovým aliasem doplní workflow za běhu
+  podle konfigurace z AppHostu;
+- workflow v LangGraph načte agenta adaptérem
+  `pyagentspec.adapters.langgraph.AgentSpecLoader`.
+
+Agent Spec nezná pojem skill. Vazbu na skills proto uvádíme
+v poli `metadata.skills` jako seznam názvů skills; loader jejich
+instrukce připojí k `system_prompt`.
+
+Příklad pro první řez:
+
+```yaml
+component_type: Agent
+id: react-reviewer
+name: react-reviewer
+description: Code review React komponent podle zadaných skills.
+metadata:
+  skills:
+    - react-typed-props
+inputs:
+  - title: source_code
+    type: string
+outputs: []
+llm_config:
+  $component_ref: llm_config
+system_prompt: |
+  Jsi reviewer React komponent. Zkontroluj zdrojový kód
+  {{source_code}} podle připojených skills a vrať nálezy.
+tools: []
+agentspec_version: 25.4.1
+```
+
+Rizika:
+
+- projekt je mladý a vyvíjí ho hlavně Oracle;
+- verzi `agentspec_version` a balíčku `pyagentspec` je potřeba připnout
+  a před zahájením implementace ověřit podporu použitých polí
+  v adaptéru pro LangGraph.
+
+### Loader
 
 Loader v konkrétním workflow:
 
-1. načte agentní profil;
-2. ověří jeho schéma a odkazy;
+1. načte definici agenta (Open Agent Spec);
+2. ověří definici agenta, frontmatter skills a odkazy
+   z `metadata.skills`;
 3. sestaví instrukce a manifest skills;
 4. ověří povolené nástroje;
 5. předá výsledek frameworkovému adaptéru.
 
-AppHost pouze určí, **jakou verzi znalostí a který profil má workflow
+AppHost pouze určí, **jakou verzi znalostí a kterého agenta má workflow
 použít**. Nerozhoduje o obsahu promptu.
 
 ### Předání do workflow
 
-Možnosti:
+**Rozhodnutí:** při lokálním vývoji se adresář `knowledge/` předává
+jako **read-only mount**.
 
-- při lokálním vývoji read-only mount adresáře `knowledge/`;
-- pro reprodukovatelný image přibalení konkrétní verze znalostí;
-- později samostatný verzovaný balíček znalostí.
+- Workflow v kontejneru dostane `knowledge/` připojený jen pro čtení.
+- Workflow spuštěné jako proces na hostiteli čte `knowledge/` přímo
+  z repozitáře; zápis do něj nesmí provádět.
+- Cestu ke znalostem předává AppHost konfigurací.
 
-Vývojový mount poskytuje rychlé změny, ale nezaručuje reprodukovatelnost.
-Běh by proto měl zaznamenat verzi nebo hash načteného manifestu.
+Mount poskytuje rychlé změny, ale nezaručuje reprodukovatelnost.
+Běh proto zaznamená verzi nebo hash načtené definice agenta a skills.
+
+Přibalení znalostí do image nebo samostatný verzovaný balíček znalostí
+řešíme až mimo lokální vývoj.
 
 ---
 
 ## 9. Musí AppHost běžet v DevContaineru?
 
-**Nemusí.** DevContainer a AppHost řeší odlišné problémy:
-
-- DevContainer sjednocuje vývojové nástroje a závislosti.
-- AppHost skládá a spouští aplikaci.
-
-Dají se provozovat společně, ale jeden nevyžaduje druhý.
-
-### Varianta A: AppHost na macOS hostiteli
+**Nemusí.** AppHost běží **na hostiteli macOS**.
 
 ```text
-macOS host
+hostitel macOS
 ├── Aspire AppHost
 ├── llama.cpp
-└── Podman machine
+└── virtuální stroj Podmanu
     ├── LiteLLM
     ├── Qdrant
-    └── případně workflow kontejnery
-
-DevContainer: vývoj a nástroje, případně samostatně
+    └── případně kontejnery s workflow
 ```
 
 **Výhody:**
 
-- jednodušší přístup k Podman klientovi a jeho konfiguraci;
-- méně vrstev mezi AppHostem a hostitelským llama.cpp;
-- jednodušší řešení některých cest a bind mountů;
-- méně problémů s předáváním Podman socketu do DevContaineru.
+- přímý přístup ke klientovi Podmanu a jeho konfiguraci;
+- méně vrstev mezi AppHostem a llama.cpp na hostiteli;
+- jednodušší řešení cest a bind mountů.
 
 **Nevýhody:**
 
-- na hostiteli musí být správná verze .NET SDK a Aspire nástrojů;
-- rozdíly v hostitelském prostředí mohou snižovat reprodukovatelnost;
-- část vývoje a spouštění může probíhat mimo DevContainer.
+- na hostiteli musí být správná verze .NET SDK a nástrojů Aspire;
+- rozdíly v prostředí hostitele mohou snižovat reprodukovatelnost.
 
-### Varianta B: AppHost uvnitř DevContaineru
-
-```text
-macOS host
-├── llama.cpp
-└── Podman machine
-    ├── DevContainer
-    │   └── Aspire AppHost
-    ├── LiteLLM
-    ├── Qdrant
-    └── případně workflow kontejnery
-```
-
-**Výhody:**
-
-- sjednocené verze .NET SDK, Aspire CLI a dalších nástrojů;
-- jednodušší onboarding, pokud je prostředí dobře připravené;
-- méně nástrojů instalovaných přímo na hostiteli.
-
-**Nevýhody:**
-
-- složitější přístup AppHostu k Podman runtime;
-- je nutné správně předat socket, klienta a oprávnění;
-- cesty uvnitř DevContaineru nemusí odpovídat cestám, které Podman
-  potřebuje pro bind mounty;
-- složitější networking mezi DevContainerem, Podman VM a macOS;
-- přístup ke container socketu poskytuje významná oprávnění;
-- konfigurace závisí na konkrétním DevContainer klientovi a Podman setupu.
-
-### Doporučení
-
-Pro tento první řez bych začal **AppHostem na macOS hostiteli**.
-Je to jednodušší vzhledem k existujícímu llama.cpp a Podman Compose.
-
-DevContainer lze používat pro vývoj jednotlivých projektů. Spouštění
-AppHostu uvnitř DevContaineru je pozdější alternativa, pokud přínos
-jednotného prostředí převáží složitost Podman socketu, sítí a cest.
+DevContainer lze používat pro vývoj jednotlivých projektů,
+AppHost ale v DevContaineru nespouštíme.
 
 ---
 
 ## 10. Lze spustit více agentních flows najednou?
 
-**Ano.** Jsou dvě nezávislé možnosti:
+**Ano.** **Současné rozhodnutí: Více flows v jednom AppHostu.**
 
 ### Více flows v jednom AppHostu
 
@@ -465,10 +536,12 @@ Research.AppHost
 └── evaluation-flow
 ```
 
-AppHost zaregistruje více workflow projektů nebo více instancí jednoho
-workflow s odlišnou konfigurací a agentními profily.
+AppHost zaregistruje více projektů workflow nebo více instancí jednoho
+workflow s odlišnou konfigurací a definicemi agentů.
 
 ### Více AppHostů současně
+
+Tuto možnost zatím nevyužíváme; popis slouží pro pozdější rozšíření.
 
 ```text
 Research.AppHost ──┐
@@ -476,13 +549,13 @@ Review.AppHost ────┼──▶ sdílené LiteLLM, Qdrant a MCP
 Experiments.AppHost┘
 ```
 
-Každý AppHost vlastní své workflow resources. Sdílené služby spravuje
+Každý AppHost vlastní resources svých workflow. Sdílené služby spravuje
 nezávislá infrastruktura.
 
 ### Co musí být vyřešeno
 
-- **Porty:** dynamické nebo odlišné hostitelské porty pro AppHosty,
-  dashboardy a workflow služby.
+- **Porty:** dynamické nebo odlišné porty na hostiteli pro AppHosty,
+  dashboardy a služby workflow.
 - **Model:** llama.cpp a LiteLLM musí mít nastavenou kapacitu,
   timeouty a případně frontu či omezení souběhu.
 - **Qdrant:** správná izolace kolekcí, datasetů a práv;
@@ -506,14 +579,66 @@ Počet spuštěných flow se nerovná počtu současně obsloužených inferenc�
 
 Než začneme stavět celé agentní workflow:
 
-1. Existující LiteLLM Compose se spustí nebo znovu použije.
+1. Existující Compose pro LiteLLM se spustí nebo znovu použije.
 2. Qdrant se spustí nebo znovu použije bez duplicit.
 3. Dva AppHosty současně vidí stejné instance služeb.
 4. Zastavení jednoho AppHostu ponechá sdílené služby v běhu.
 5. AppHost pozná nedostupný LiteLLM, Qdrant i backend modelu
    a zobrazí srozumitelnou chybu.
-6. Ověří se přístup z hostitele i z workflow kontejneru.
+6. Ověří se přístup z hostitele i z kontejneru s workflow.
 7. Dva jednoduché flows provedou souběžně požadavky přes LiteLLM.
 8. Ověří se chování při souběžném startu infrastruktury.
 9. Data Qdrantu přežijí restart podle zvolené volume politiky.
-10. DevContainer zůstává volitelný; funkční je nejprve hostitelský AppHost.
+10. Funkční je AppHost na hostiteli macOS.
+
+---
+
+## 12. Další flows
+
+Flows plánované po prvním řezu `review`.
+
+### `local-research`
+
+#### Sdílená infrastruktura
+
+Na začátku startujeme pouze:
+
+1. **LiteLLM** pomocí existující konfigurace Podman Compose.
+2. **Qdrant** pomocí samostatné definice sdílené infrastruktury.
+
+Za LiteLLM je existující **llama.cpp na hostiteli macOS**.
+Jeho životní cyklus toto flow nespravuje.
+
+Server knowledge MCP přidáme až po jeho implementaci; pak bude
+sdílenou službou spravovanou stejným principem jako ostatní MCP servery.
+
+#### Projekty
+
+```text
+Research.AppHost
+AgentPlatform.Hosting
+research-langgraph-python
+knowledge-loader-python
+knowledge-mcp-python
+ingestion-python
+knowledge/
+research-documents/
+integration tests
+```
+
+#### Postup spuštění
+
+```text
+1. Ověřit, že llama.cpp na hostiteli odpovídá.
+2. Spustit nebo znovu použít LiteLLM.
+3. Spustit nebo znovu použít Qdrant.
+4. Po implementaci spustit nebo znovu použít knowledge MCP.
+5. Spustit Research.AppHost.
+6. AppHost ověří požadované sdílené služby.
+7. AppHost spustí workflow pro research.
+8. Indexaci dokumentů spustit explicitně jako samostatný job.
+```
+
+Bootstrap může zjednodušit kroky 2–4 do jedné operace.
+Nesmí ale znovu vytvářet již běžící instance ani zastavovat služby
+používané jiným AppHostem.
