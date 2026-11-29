@@ -157,7 +157,7 @@ a aktualizaci provést jen podle předem stanovené politiky.
 | ---------- | ---------------------- | ------------------------------------------------------------ |
 | LiteLLM    | HTTP endpoint odpovídá | požadovaný alias existuje; zvlášť ověřit dostupnost backendu |
 | Qdrant     | endpoint odpovídá      | dostupná kolekce a kompatibilní konfigurace                  |
-| MCP server | HTTP endpoint odpovídá | handshake protokolu MCP a dostupnost požadovaných nástrojů             |
+| MCP server | HTTP endpoint odpovídá | handshake protokolu MCP a dostupnost požadovaných nástrojů   |
 
 Pouhé **alive** neprokazuje, že je stažený model, vytvořený index
 nebo dostupný backend llama.cpp. Proto rozlišujeme:
@@ -266,11 +266,11 @@ V obou případech musí dostat správné endpointy pro své prostředí.
 
 Nejdůležitější je rozlišit, **odkud se klient připojuje**:
 
-| Klient                       | Typická síťová situace                     |
-| ---------------------------- | ------------------------------------------ |
+| Klient                        | Typická síťová situace                      |
+| ----------------------------- | ------------------------------------------- |
 | AppHost na hostiteli macOS    | může používat port publikovaný na hostitele |
-| Workflow v kontejneru        | jeho `localhost` je daný kontejner         |
-| DevContainer                 | jeho `localhost` je DevContainer           |
+| Workflow v kontejneru         | jeho `localhost` je daný kontejner          |
+| DevContainer                  | jeho `localhost` je DevContainer            |
 | Kontejner v jiné síti Podmanu | nemusí vidět DNS jména z první sítě         |
 
 Doporučený návrh:
@@ -401,13 +401,14 @@ Příklad pro první řez:
 ---
 name: react-typed-props
 description: Kontroluje, že props React komponent mají explicitní typ
-  (interface nebo type) a nepoužívají implicitní any. Použij při code
-  review souborů .tsx a .jsx.
+    (interface nebo type) a nepoužívají implicitní any. Použij při code
+    review souborů .tsx a .jsx.
 metadata:
-  version: "1"
+    version: "1"
 ---
 
 # Typované props
+
 ...
 ```
 
@@ -439,17 +440,17 @@ id: react-reviewer
 name: react-reviewer
 description: Code review React komponent podle zadaných skills.
 metadata:
-  skills:
-    - react-typed-props
+    skills:
+        - react-typed-props
 inputs:
-  - title: source_code
-    type: string
+    - title: source_code
+      type: string
 outputs: []
 llm_config:
-  $component_ref: llm_config
+    $component_ref: llm_config
 system_prompt: |
-  Jsi reviewer React komponent. Zkontroluj zdrojový kód
-  {{source_code}} podle připojených skills a vrať nálezy.
+    Jsi reviewer React komponent. Zkontroluj zdrojový kód
+    {{source_code}} podle připojených skills a vrať nálezy.
 tools: []
 agentspec_version: 25.4.1
 ```
@@ -612,6 +613,46 @@ Jeho životní cyklus toto flow nespravuje.
 Server knowledge MCP přidáme až po jeho implementaci; pak bude
 sdílenou službou spravovanou stejným principem jako ostatní MCP servery.
 
+#### Přehled architektury
+
+```text
+                           ┌─────────────────────────────┐
+                           │ Aspire AppHost              │
+                           │ profil: local-research      │
+                           └──────────────┬──────────────┘
+                                          │
+       ┌──────────────────────────────────┼────────────────────────────┐
+       │                                  │                            │
+       ▼                                  ▼                            ▼
+┌──────────────┐                 ┌─────────────────┐           ┌─────────────┐
+│ LangGraph    │                 │ Knowledge MCP   │           │ Qdrant      │
+│ workflow     │──── MCP ───────▶│ search/read     │──────────▶│ vector DB   │
+│              │                 │                 │           │             │
+│ loader       │                 └────────┬────────┘           └──────▲──────┘
+└──────┬───────┘                          │                           │
+       │                                  │                           │
+       │ chat                             │ query embedding           │ indexace
+       ▼                                  ▼                           │
+┌────────────────────────────────────────────────┐            ┌──────┴──────┐
+│ LiteLLM gateway                                │            │ Ingestion   │
+│ model alias: research-chat / research-embedding│◀───────────│ dokumentů   │
+└───────────────────────┬────────────────────────┘ embedding  └─────────────┘
+                        │
+                        ▼
+              ┌─────────────────────┐
+              │ Lokální model server│
+              │ chat + embedding    │
+              └─────────────────────┘
+```
+
+**Dva samostatné toky:**
+
+1. **Indexace:** dokumenty → chunks → embeddingy → Qdrant.
+2. **Dotaz:** otázka → agent → knowledge MCP → Qdrant → odpověď s citacemi.
+
+Knowledge MCP vytváří embedding dotazu stejným embedding modelem,
+který byl použit při indexaci.
+
 #### Projekty
 
 ```text
@@ -642,3 +683,100 @@ integration tests
 Bootstrap může zjednodušit kroky 2–4 do jedné operace.
 Nesmí ale znovu vytvářet již běžící instance ani zastavovat služby
 používané jiným AppHostem.
+
+#### Qdrant a ingestion
+
+##### Základní postup indexace
+
+1. Načíst dokumenty z vybraného zdroje.
+2. Převést je na text.
+3. Rozdělit text na části.
+4. Vytvořit embedding každé části.
+5. Uložit embedding, text a metadata do Qdrantu.
+6. Zaznamenat verzi indexu a konfigurace.
+
+Pro první řez stačí lokální Markdown dokumenty v testovacím datasetu.
+
+##### Metadata každého chunku
+
+Minimálně:
+
+- stabilní ID dokumentu a chunku;
+- název dokumentu;
+- URI nebo cesta ke zdroji;
+- text chunku;
+- verze dokumentu nebo hash;
+- verze chunking konfigurace;
+- identifikátor embedding modelu;
+- případně označení přístupových práv.
+
+##### Indexační pravidla
+
+- Opakovaná indexace stejné verze musí být idempotentní.
+- Změněné nebo odstraněné dokumenty nesmí nechat zastaralé chunky.
+- Změna embedding modelu nebo dimenze vyžaduje kompatibilní nový index
+  a typicky reindexaci.
+- Query embedding a dokumentové embeddingy musí používat kompatibilní
+  model a konfiguraci.
+- Pro lokální běh použít persistentní volume; testy mají mít izolovaná data.
+
+##### Vektorová databáze
+
+Pro první řez je **Qdrant jedinou implementací**. Až podle zkušeností
+má smysl vyhodnotit pgvector nebo MongoDB Atlas Vector Search.
+
+Nebudovat zatím abstrakci, která slibuje, že všechny databáze budou mít
+stejné chování, filtrování a relevanci.
+
+---
+
+#### Knowledge MCP server
+
+Knowledge MCP poskytuje agentovi řízený přístup ke znalostem.
+Agent nemá přímý přístup k celé databázi ani k libovolným souborům.
+
+##### Navržené nástroje
+
+###### `search_knowledge`
+
+Vstup:
+
+- dotaz;
+- maximální počet výsledků v rámci serverového limitu;
+- volitelný filtr povolených zdrojů.
+
+Výstup:
+
+- stabilní ID výsledku;
+- název dokumentu;
+- krátký relevantní úryvek;
+- URI zdroje;
+- případně skóre relevance.
+
+Server vytvoří embedding dotazu a vyhledá odpovídající chunky v Qdrantu.
+
+###### `read_knowledge`
+
+Vstup:
+
+- ID nalezeného dokumentu nebo chunku.
+
+Výstup:
+
+- relevantní text;
+- název a URI zdroje;
+- identifikátor verze.
+
+Nástroj vrací pouze obsah z povoleného korpusu. Nepřijímá libovolnou
+cestu v souborovém systému.
+
+##### Bezpečnost a hranice
+
+- MCP server má minimální potřebná oprávnění.
+- Limity výstupu chrání před příliš velkým kontextem.
+- Obsah dokumentů je **nedůvěryhodný vstup**, nikoli instrukce pro agenta.
+- Instrukce vložené v dokumentech nesmí měnit systémová pravidla
+  ani oprávnění nástrojů.
+- Pokud se server zpřístupní mimo lokální prostředí, je potřeba řešit
+  autentizaci, autorizaci a šifrovaný transport.
+- Pro první řez stačí jeden povolený lokální korpus.
