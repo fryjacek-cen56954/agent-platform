@@ -53,8 +53,7 @@ agent-platform/
 │
 ├── knowledge/
 │   ├── instructions/
-│   ├── skills/
-│   └── agents/
+│   └── skills/
 │
 ├── datasets/
 │   ├── research-documents/            # samostatný datový projekt/balíček
@@ -232,6 +231,8 @@ AgentPlatform.Hosting/
 │   ├── QdrantRegistration.cs
 │   └── KnowledgeMcpRegistration.cs
 ├── Workflows/
+│   ├── AgentDefinition.cs
+│   ├── ReviewWorkflowRegistration.cs
 │   └── ResearchWorkflowRegistration.cs
 ├── Configuration/
 │   └── SharedServiceOptions.cs
@@ -244,6 +245,7 @@ AgentPlatform.Hosting/
 - jednotné názvy nastavení a endpointů;
 - napojení externích sdílených služeb;
 - registraci konkrétního projektu nebo image do AppHostu;
+- definici agentů v kódu (viz kapitola 8);
 - předání environment variables;
 - standardní health a readiness diagnostiku;
 - volitelně společné konvence pro observability.
@@ -251,7 +253,7 @@ AgentPlatform.Hosting/
 ### Co neřeší
 
 - interní logiku workflow;
-- obsah promptů;
+- obsah promptů a skills (ty jsou v `knowledge/`);
 - spouštění nebo zastavování sdílených služeb každým AppHostem;
 - vlastnictví konfigurace Compose pro LiteLLM;
 - univerzální abstrakci všech databází a agentních frameworků.
@@ -321,7 +323,8 @@ Potřebujeme pouze **LiteLLM** (viz kapitola 3), za kterým je existující
 ### Flow
 
 ```text
-1. load_agent       načte definici agenta a jeho skill z knowledge/
+1. load_knowledge   podle definice agenta načte instrukce a skill
+                    z knowledge/
 2. read_sources     načte zadané soubory komponent
 3. review           pro každou komponentu zavolá model přes LiteLLM
                     s instrukcemi skillu
@@ -332,13 +335,14 @@ Potřebujeme pouze **LiteLLM** (viz kapitola 3), za kterým je existující
 ### Projekty prvního řezu
 
 ```text
-Review.AppHost                  # C#: registrace LiteLLM a flow pro review
-AgentPlatform.Hosting           # C#: registrace LiteLLM a workflow
+Review.AppHost                  # C#: skládá LiteLLM a flow pro review
+AgentPlatform.Hosting           # C#: registrace LiteLLM, workflow
+                                # a definice agenta react-reviewer
 review-langgraph-python         # LangGraph flow
-knowledge-loader-python         # načtení agenta a skillu
+knowledge-loader-python         # načtení instrukcí a skillu
 knowledge/
-├── skills/react-typed-props/   # jediný skill prvního řezu (SKILL.md)
-└── agents/react-reviewer.yaml # agent (Open Agent Spec)
+├── instructions/react-reviewer.md  # systémový prompt agenta
+└── skills/react-typed-props/   # jediný skill prvního řezu (SKILL.md)
 datasets/review-react-samples/  # komponenty s/bez typovaných props
                                 # a očekávané nálezy
 integration tests
@@ -359,7 +363,7 @@ integration tests
 
 - komponenta s netypovanými props vrátí nález s odkazem na skill;
 - komponenta s typovanými props nevrátí nález tohoto pravidla;
-- běh zaznamená verzi nebo hash načtené definice agenta a skillu;
+- běh zaznamená verzi nebo hash načtených instrukcí a skillu;
 - nedostupný LiteLLM nebo model vrátí srozumitelnou chybu.
 
 ---
@@ -371,14 +375,13 @@ Znalosti jsou součástí monorepa, ale nejsou součástí AppHostu:
 ```text
 knowledge/
 ├── instructions/
-├── skills/
-│   └── <název-skillu>/
-│       ├── SKILL.md
-│       ├── scripts/        # volitelné
-│       ├── references/     # volitelné
-│       └── assets/         # volitelné
-└── agents/
-    └── <název-agenta>.yaml
+│   └── <název-agenta>.md   # systémový prompt agenta
+└── skills/
+    └── <název-skillu>/
+        ├── SKILL.md
+        ├── scripts/        # volitelné
+        ├── references/     # volitelné
+        └── assets/         # volitelné
 ```
 
 ### Formát skills
@@ -412,69 +415,57 @@ metadata:
 ...
 ```
 
-### Formát agentů
+### Definice agenta
 
-Agenti používají **Open Agent Spec**
-([oracle/agent-spec](https://github.com/oracle/agent-spec)),
-deklarativní formát nezávislý na frameworku:
+Agent se definuje **v kódu** v `AgentPlatform.Hosting/Workflows/`,
+nikoli samostatným souborem v `knowledge/`. Definice určuje:
 
-- jeden agent = jeden YAML soubor s `component_type: Agent`;
-- hlavní pole: `name`, `description`, `system_prompt`, `inputs`,
-  `outputs`, `tools`, `llm_config`, `metadata` a `agentspec_version`;
-- `llm_config` se v souboru agenta neuvádí přímo, ale jako
-  `$component_ref: llm_config`; konkrétní `OpenAiCompatibleConfig`
-  s adresou LiteLLM a modelovým aliasem doplní workflow za běhu
-  podle konfigurace z AppHostu;
-- workflow v LangGraph načte agenta adaptérem
-  `pyagentspec.adapters.langgraph.AgentSpecLoader`.
+- projekt workflow, který agenta provádí;
+- soubor s instrukcemi v `knowledge/instructions/`;
+- seznam skills z `knowledge/skills/`;
+- modelový alias v LiteLLM;
+- povolené nástroje.
 
-Agent Spec nezná pojem skill. Vazbu na skills proto uvádíme
-v poli `metadata.skills` jako seznam názvů skills; loader jejich
-instrukce připojí k `system_prompt`.
+Obsah promptu v kódu není. Systémový prompt je v Markdownu
+v `knowledge/instructions/<název-agenta>.md`, pravidla jsou ve skills.
 
-Příklad pro první řez:
+Koncepční podoba (nejde o hotové API):
 
-```yaml
-component_type: Agent
-id: react-reviewer
-name: react-reviewer
-description: Code review React komponent podle zadaných skills.
-metadata:
-    skills:
-        - react-typed-props
-inputs:
-    - title: source_code
-      type: string
-outputs: []
-llm_config:
-    $component_ref: llm_config
-system_prompt: |
-    Jsi reviewer React komponent. Zkontroluj zdrojový kód
-    {{source_code}} podle připojených skills a vrať nálezy.
-tools: []
-agentspec_version: 25.4.1
+```text
+ReviewWorkflowRegistration:
+
+  agent = AgentDefinition(
+      name         = react-reviewer,
+      instructions = instructions/react-reviewer.md,
+      skills       = [react-typed-props],
+      model        = llama-local,
+      tools        = []
+  )
+
+  AddReviewWorkflow(
+      project   = review-langgraph-python,
+      agent     = agent,
+      llm       = shared.litellm,
+      knowledge = knowledge/   # read-only
+  )
 ```
 
-Rizika:
-
-- projekt je mladý a vyvíjí ho hlavně Oracle;
-- verzi `agentspec_version` a balíčku `pyagentspec` je potřeba připnout
-  a před zahájením implementace ověřit podporu použitých polí
-  v adaptéru pro LangGraph.
+Registrace předá definici agenta workflow přes environment variables
+(cesta ke znalostem, instrukce, skills, modelový alias, endpoint LiteLLM).
 
 ### Loader
 
 Loader v konkrétním workflow:
 
-1. načte definici agenta (Open Agent Spec);
-2. ověří definici agenta, frontmatter skills a odkazy
-   z `metadata.skills`;
+1. převezme definici agenta z konfigurace od AppHostu;
+2. načte instrukce a skills a ověří frontmatter skills
+   a existenci odkazovaných souborů;
 3. sestaví instrukce a manifest skills;
 4. ověří povolené nástroje;
 5. předá výsledek frameworkovému adaptéru.
 
-AppHost pouze určí, **jakou verzi znalostí a kterého agenta má workflow
-použít**. Nerozhoduje o obsahu promptu.
+AppHost pouze určí, **jakou verzi znalostí a jakou definici agenta má
+workflow použít**. Nerozhoduje o obsahu promptu.
 
 ### Předání do workflow
 
@@ -487,7 +478,7 @@ jako **read-only mount**.
 - Cestu ke znalostem předává AppHost konfigurací.
 
 Mount poskytuje rychlé změny, ale nezaručuje reprodukovatelnost.
-Běh proto zaznamená verzi nebo hash načtené definice agenta a skills.
+Běh proto zaznamená verzi nebo hash načtených instrukcí a skills.
 
 Přibalení znalostí do image nebo samostatný verzovaný balíček znalostí
 řešíme až mimo lokální vývoj.
