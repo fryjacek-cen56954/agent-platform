@@ -1,0 +1,47 @@
+/* Markdown Preview: vždy světlý režim nezávisle na tématu editoru */
+body,
+body.vscode-dark,
+body.vscode-high-contrast {
+    background-color: #ffffff !important;
+    color: #1f2328 !important;
+}
+
+body a {
+    color: #0969da !important;
+}
+
+body code,
+body pre {
+    background-color: #f6f8fa !important;
+    color: #1f2328 !important;
+}
+
+body h1,
+body h2 {
+    border-bottom-color: #d0d7de !important;
+}
+
+body blockquote {
+    background-color: #f6f8fa !important;
+    border-left-color: #d0d7de !important;
+    color: #57606a !important;
+}
+
+/* Tabulky: viditelné oddělovače řádků i sloupců */
+body table {
+    border-collapse: collapse !important;
+}
+
+body table th,
+body table td {
+    border: 1px solid #d0d7de !important;
+    padding: 6px 13px !important;
+}
+
+body table th {
+    background-color: #f6f8fa !important;
+}
+
+body table tr:nth-child(2n) td {
+    background-color: #fafbfc !important;
+}
