@@ -1,0 +1,24 @@
+model_list:
+    - model_name: llama-local
+      litellm_params:
+          model: openai/llama-local
+          api_base: http://host.containers.internal:8080/v1
+          api_key: local-unused
+
+    - model_name: copilot
+      litellm_params:
+          model: github_copilot/gpt-4.1
+          extra_headers:
+              Editor-Version: "vscode/1.95.0"
+              Editor-Plugin-Version: "copilot/1.240.0"
+
+litellm_settings:
+    callbacks:
+        - langfuse_otel
+    # Langfuse dostane tracing přes OTEL
+    # .env nastaví LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_HOST
+
+general_settings:
+    master_key: os.environ/LITELLM_MASTER_KEY
+    database_url: os.environ/DATABASE_URL
+    store_model_in_db: true

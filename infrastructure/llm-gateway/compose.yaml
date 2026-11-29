@@ -1,0 +1,58 @@
+# LiteLLM gateway plus a Postgres database that stores models, virtual keys, and spend logs.
+#
+# Compose reads .env from parent directory (Aspire main directory).
+# Keep it: regenerating LITELLM_SALT_KEY makes credentials already stored in the database unreadable.
+services:
+    litellm:
+        image: litellm/litellm:v1.108.15-lts
+        container_name: litellm
+        ports:
+            - "4100:4000"
+        env_file:
+            - ../.env
+        depends_on:
+            db:
+                condition: service_healthy
+        volumes:
+            - type: bind
+              source: ./config.yaml
+              target: /app/config.yaml
+              read_only: true
+            - copilot-auth:/app/github-copilot-tokens
+        command:
+            - "--config"
+            - "/app/config.yaml"
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - "4000"
+        networks:
+            - agent-platform-shared
+            - litellm-internal
+
+    db:
+        image: postgres:16
+        container_name: litellm-db
+        environment:
+            POSTGRES_USER: litellm
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-litellm}
+            POSTGRES_DB: litellm
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U litellm"]
+            interval: 5s
+            timeout: 5s
+            retries: 10
+        volumes:
+            - postgres_data:/var/lib/postgresql/data
+        networks:
+            - litellm-internal
+
+volumes:
+    copilot-auth:
+    postgres_data:
+
+networks:
+    agent-platform-shared:
+        external: true
+    litellm-internal:
+        internal: true
