@@ -11,7 +11,19 @@ Platforma bude jedno monorepo se samostatnými projekty v různých jazycích.
   se k nim připojuje.
 - **Workflow a služby** mohou být v C#/.NET, TypeScriptu/Node.js
   nebo Pythonu.
-- **Znalosti** jsou v odděleném adresáři monorepa, nezávisle na frameworku.
+- **Znalosti** jsou v lokálních adresářích nezávislých na frameworku.
+  Mohou být součástí monorepa nebo jiného projektu na disku.
+- **Resource registry** je jednoduchá evidence pojmenovaných adresářů
+  se skills, tools a instructions. Konkrétní zdroje pro agenta stále
+  vybírá definice v kódu AppHostu.
+
+Z [alternativního architektonického zadání](../agent-platform-architecture.md)
+přebíráme možnost externích zdrojů knowledge a použití Copilot SDK
+pro první řez `review`. Původní LangGraph review bude druhým řezem.
+Agenti zůstávají definovaní v C# přes `AgentPlatform.Hosting`;
+nezavádíme samostatný control plane, workspace manifesty ani obecné
+chatové CLI. Git SHA v první verzi neřešíme: čteme aktuální obsah
+lokálních adresářů. Přesná identifikace Git verzí je odložená.
 
 Existující konfigurace Podman Compose pro LiteLLM zůstává zachována.
 LiteLLM používá již existující llama.cpp na hostiteli macOS.
@@ -42,20 +54,25 @@ agent-platform/
 │   └── ingestion-python/              # samostatný projekt v Pythonu
 │
 ├── workflows/
+│   ├── review-copilot-sdk-typescript/ # první řez: Copilot SDK
+│   ├── review-langgraph-python/       # druhý řez: LangGraph přes LiteLLM
 │   ├── research-langgraph-python/     # samostatný projekt v Pythonu
 │   ├── review-agent-framework-dotnet/ # samostatný projekt v .NET
 │   └── research-langgraph-typescript/ # samostatný projekt v Node.js
 │
 ├── packages/
+│   ├── knowledge-loader-typescript/   # načítání znalostí pro SDK review
 │   ├── knowledge-loader-python/       # samostatný balíček v Pythonu
 │   ├── knowledge-loader-dotnet/       # případný adaptér pro .NET
 │   └── contracts/                     # schémata a jazykové adaptéry
 │
 ├── knowledge/
 │   ├── instructions/
-│   └── skills/
+│   ├── skills/
+│   └── tools/
 │
 ├── datasets/
+│   ├── review-react-samples/          # společné vstupy pro oba review řezy
 │   ├── research-documents/            # samostatný datový projekt/balíček
 │   └── research-evaluations/          # samostatný evaluační dataset
 │
@@ -81,6 +98,8 @@ Důležitý je společný kontrakt registrace, nikoli stejný formát projektu.
 
 Jednotlivé adresáře jsou příklady: první řez nepotřebuje všechny
 uvedené workflow ani jazykové adaptéry.
+Adresář `knowledge/` je jeden možný zdroj. Externí knowledge projekty
+zůstávají na svých místech a do monorepa se nekopírují.
 
 ---
 
@@ -178,7 +197,8 @@ agentních flows a dalších komponent.
 | AppHost               | Workflow                      | Sdílené služby                 |
 | --------------------- | ----------------------------- | ------------------------------ |
 | `Research.AppHost`    | research v LangGraph          | LiteLLM, Qdrant, knowledge MCP |
-| `Review.AppHost`      | agent pro review              | LiteLLM, vybrané MCP servery   |
+| `Review.AppHost`      | první řez: Copilot SDK review  | žádné                         |
+| `Review.AppHost`      | druhý řez: LangGraph review    | LiteLLM                       |
 | `Experiments.AppHost` | několik experimentálních flow | LiteLLM, případně Qdrant       |
 
 AppHost používá `AgentPlatform.Hosting`, které poskytuje například:
@@ -188,6 +208,7 @@ AppHost používá `AgentPlatform.Hosting`, které poskytuje například:
 - registraci nebo konfiguraci endpointu sdíleného MCP serveru;
 - předání konfigurace do workflow;
 - registraci konkrétních projektů workflow;
+- předání vybraných zdrojů knowledge z lokálních adresářů;
 - společná pravidla health checků a pojmenování.
 
 **Důležité:** znovupoužitelná registrace externí služby neznamená,
@@ -246,6 +267,7 @@ AgentPlatform.Hosting/
 - napojení externích sdílených služeb;
 - registraci konkrétního projektu nebo image do AppHostu;
 - definici agentů v kódu (viz kapitola 8);
+- evidenci pojmenovaných adresářů knowledge, včetně externích projektů;
 - předání environment variables;
 - standardní health a readiness diagnostiku;
 - volitelně společné konvence pro observability.
@@ -253,7 +275,7 @@ AgentPlatform.Hosting/
 ### Co neřeší
 
 - interní logiku workflow;
-- obsah promptů a skills (ty jsou v `knowledge/`);
+- obsah promptů a skills (ty jsou ve vybraných adresářích knowledge);
 - spouštění nebo zastavování sdílených služeb každým AppHostem;
 - vlastnictví konfigurace Compose pro LiteLLM;
 - univerzální abstrakci všech databází a agentních frameworků.
@@ -293,13 +315,18 @@ kontejner, může stejná služba potřebovat různé adresy podle místa klient
 
 ---
 
-## 7. První řez: `review`
+## 7. Řezy POC: `review`
 
-Prvním řezem je jednoduché **flow v LangGraph pro code review
-komponent v Reactu**. Cílem je ověřit celý řetězec AppHost → workflow →
-LiteLLM → model a načítání znalostí, nikoli kvalitu review.
+Oba řezy provádějí stejné **code review komponent v Reactu**, používají
+stejný skill, dataset a formát výstupu. Liší se agentním runtime:
 
-### Rozsah
+1. **Copilot SDK v TypeScriptu/Node.js**.
+2. **LangGraph v Pythonu přes LiteLLM**.
+
+Definice agenta zůstává v kódu C# AppHostu. Cílem je ověřit napojení
+runtime a načítání znalostí, nikoli kvalitu obecného code review.
+
+### Společný rozsah
 
 - vstup: cesta k jednomu nebo více souborům `.tsx`/`.jsx`;
 - jeden skill: **Props komponenty musí být typované**
@@ -307,24 +334,102 @@ LiteLLM → model a načítání znalostí, nikoli kvalitu review.
 - výstup: seznam nálezů ve strukturovaném formátu
   (soubor, řádek, pravidlo, popis, návrh opravy) a čitelný souhrn.
 
-Mimo rozsah prvního řezu:
+Mimo rozsah obou review řezů:
 
 - Qdrant, ingestion a knowledge MCP;
 - více skills a jejich výběr podle obsahu;
 - komentáře do pull requestu nebo napojení na Git hosting;
-- automatické opravy kódu.
+- automatické opravy kódu;
+- obecný interaktivní chat, workspace manifesty a governance platforma;
+- Git SHA, automatické checkouty a zamykání verzí knowledge;
+- ukládání obsahu knowledge do databáze.
 
-### Sdílená infrastruktura
+### První řez: `review-copilot-sdk`
+
+#### Runtime a infrastruktura
+
+AppHost spustí samostatný TypeScript/Node.js projekt používající
+**GitHub Copilot SDK** a předá mu definici agenta, model a vybrané
+zdroje knowledge. SDK si vytvoří vlastní session; nejde o session
+Copilot Chatu ve VS Code.
+
+První řez používá model dostupný přes Copilot SDK přímo.
+**LiteLLM, llama.cpp, Qdrant ani MCP servery nejsou jeho závislostí.**
+Musí být dostupná podporovaná verze SDK/runtime a potřebné přihlášení.
+Použití LiteLLM jako modelového provideru SDK není součástí tohoto řezu.
+
+Jde o dávkové review nad zadanými soubory, nikoli obecný chat.
+Soubory načítá kód workflow; agent nepotřebuje nástroje pro jejich
+úpravu ani spouštění shellu. Konfigurace SDK musí odpovídat tomuto
+rozsahu a nesmí povolit automatické opravy.
+
+#### Flow
+
+```text
+1. load_knowledge   podle definice z AppHostu načte instrukce a skill
+                    z vybraného lokálního nebo externího adresáře
+2. read_sources     načte zadané soubory komponent
+3. create_session   předá načtené instrukce a skill do Copilot SDK
+                    a vytvoří session podle definice agenta
+4. review           pro každou komponentu vyžádá strukturované nálezy
+5. validate_output  ověří strukturu; při chybě omezené opakování
+6. report           sestaví nálezy a souhrn, zaznamená použité znalosti
+7. close_session    ukončí SDK session a uvolní runtime
+```
+
+Konkrétní API pro konfiguraci agenta a předání načteného skillu
+se ověří podle zvolené verze SDK. Nezavádíme obecný resolver ani compiler.
+Neplatný výstup po vyčerpání opakování je chyba, nikoli prázdný
+seznam nálezů.
+
+#### Projekty prvního řezu
+
+```text
+Review.AppHost                  # C#: spouští SDK review
+AgentPlatform.Hosting           # C#: definice agenta a zdrojů knowledge
+review-copilot-sdk-typescript   # dávkové review přes Copilot SDK
+knowledge-loader-typescript    # načtení instrukcí a skillu
+knowledge source               # monorepo nebo externí adresář
+├── instructions/react-reviewer.md
+└── skills/react-typed-props/SKILL.md
+datasets/review-react-samples/  # komponenty a očekávané nálezy
+integration tests
+```
+
+#### Postup spuštění
+
+```text
+1. Nastavit adresář zdroje knowledge a model pro Copilot SDK.
+2. Ověřit dostupnost SDK/runtime a přihlášení.
+3. Spustit Review.AppHost s SDK review.
+4. Workflow ověří adresář, načte vybrané znalosti a provede review.
+5. Výsledek porovnat s očekávanými nálezy v datasets/review-react-samples.
+```
+
+#### Kritéria hotovosti
+
+- splněna společná kritéria review uvedená níže;
+- stejný scénář funguje s knowledge v monorepu i v externím adresáři;
+- běh nevyžaduje LiteLLM ani lokální model server;
+- nedostupný SDK/runtime, přihlášení nebo model vrátí srozumitelnou chybu;
+- session se ukončí i při chybě review.
+
+### Druhý řez: `review-langgraph`
+
+Původně plánované review zůstává zachováno jako druhý řez.
+Ověřuje řetězec AppHost → LangGraph workflow → LiteLLM → model.
+
+#### Sdílená infrastruktura
 
 Potřebujeme pouze **LiteLLM** (viz kapitola 3), za kterým je existující
 **llama.cpp na hostiteli macOS**, případně model `copilot`.
-Životní cyklus llama.cpp první řez nespravuje.
+Životní cyklus llama.cpp druhý řez nespravuje.
 
-### Flow
+#### Flow
 
 ```text
 1. load_knowledge   podle definice agenta načte instrukce a skill
-                    z knowledge/
+                    z vybraného lokálního nebo externího adresáře
 2. read_sources     načte zadané soubory komponent
 3. review           pro každou komponentu zavolá model přes LiteLLM
                     s instrukcemi skillu
@@ -332,7 +437,7 @@ Potřebujeme pouze **LiteLLM** (viz kapitola 3), za kterým je existující
 5. report           sestaví výsledný seznam nálezů a souhrn
 ```
 
-### Projekty prvního řezu
+#### Projekty druhého řezu
 
 ```text
 Review.AppHost                  # C#: skládá LiteLLM a flow pro review
@@ -340,49 +445,94 @@ AgentPlatform.Hosting           # C#: registrace LiteLLM, workflow
                                 # a definice agenta react-reviewer
 review-langgraph-python         # LangGraph flow
 knowledge-loader-python         # načtení instrukcí a skillu
-knowledge/
+knowledge source               # monorepo nebo externí adresář
 ├── instructions/react-reviewer.md  # systémový prompt agenta
-└── skills/react-typed-props/   # jediný skill prvního řezu (SKILL.md)
+└── skills/react-typed-props/   # stejný skill jako v SDK řezu (SKILL.md)
 datasets/review-react-samples/  # komponenty s/bez typovaných props
                                 # a očekávané nálezy
 integration tests
 ```
 
-### Postup spuštění
+#### Postup spuštění
 
 ```text
 1. Ověřit, že llama.cpp na hostiteli odpovídá.
 2. Spustit nebo znovu použít LiteLLM.
-3. Spustit Review.AppHost.
+3. Spustit Review.AppHost s LangGraph review.
 4. AppHost ověří dostupnost LiteLLM a požadovaného modelového aliasu.
 5. AppHost spustí workflow pro review nad zadanými soubory.
 6. Výsledek porovnat s očekávanými nálezy v datasets/review-react-samples.
 ```
 
-### Kritéria hotovosti
+#### Kritéria hotovosti
+
+- splněna společná kritéria review uvedená níže;
+- stejné instrukce, skill a dataset jako v prvním řezu;
+- nedostupný LiteLLM nebo model vrátí srozumitelnou chybu.
+
+### Společná kritéria hotovosti review
 
 - komponenta s netypovanými props vrátí nález s odkazem na skill;
 - komponenta s typovanými props nevrátí nález tohoto pravidla;
-- běh zaznamená verzi nebo hash načtených instrukcí a skillu;
-- nedostupný LiteLLM nebo model vrátí srozumitelnou chybu.
+- běh zaznamená ID a adresář každého použitého zdroje, relativní cesty
+  a obsahové hashe načtených instrukcí a skillu;
+- chybějící adresář, instrukce nebo skill vrátí srozumitelnou chybu;
+- výstup má požadovanou strukturu a workflow neupravuje vstupní soubory;
+- první verze nevyžaduje Git repository ani čistý pracovní strom.
 
 ---
 
 ## 8. Znalosti a jejich předávání
 
-Znalosti jsou součástí monorepa, ale nejsou součástí AppHostu:
+Znalosti nejsou součástí kódu AppHostu. Mohou být v monorepu nebo
+v jiném projektu na disku. Každý zdroj má vlastní kořenový adresář;
+cesty instrukcí, skills a tools se vztahují k tomuto kořeni.
 
 ```text
 knowledge/
 ├── instructions/
 │   └── <název-agenta>.md   # systémový prompt agenta
-└── skills/
-    └── <název-skillu>/
-        ├── SKILL.md
-        ├── scripts/        # volitelné
-        ├── references/     # volitelné
-        └── assets/         # volitelné
+├── skills/
+│   └── <název-skillu>/
+│       ├── SKILL.md
+│       ├── scripts/        # volitelné
+│       ├── references/     # volitelné
+│       └── assets/         # volitelné
+└── tools/                  # volitelné definice nebo implementace nástrojů
 ```
+
+### Resource registry: lokální zdroje
+
+Registry je v první verzi pouze **evidence pojmenovaných adresářů**,
+nikoli samostatná služba nebo databáze. Registrace zdrojů je součástí
+konfigurace AppHostu a obsahuje:
+
+- stabilní ID zdroje, například `repo` nebo `shared`;
+- cestu ke kořenovému adresáři;
+- odkazy na vybrané soubory či adresáře v definici agenta.
+
+Příklad:
+
+```text
+repo   → <monorepo>/knowledge
+shared → <jiný-lokální-projekt>/knowledge
+```
+
+Absolutní cesty specifické pro počítač se předávají lokální konfigurací
+AppHostu; nejsou natvrdo zapsané v definici agenta. Definice může vybrat
+instrukce z jednoho zdroje a skill z jiného.
+
+Registry neskenuje celý disk, neklonuje repository a nekopíruje externí
+projekty do monorepa. Existující zdroj také automaticky neznamená,
+že agent dostane všechny jeho skills nebo nástroje.
+
+Tools mohou mít definici či implementaci v externím projektu,
+ale jejich konkrétní připojení a oprávnění určuje kód registrace
+agenta/workflow. Samotná přítomnost souboru v `tools/` nic nespouští.
+V obou review řezech je seznam agentních nástrojů prázdný.
+
+Chybějící či nečitelný zdroj, neplatný odkaz nebo duplicitní ID jsou
+chyby konfigurace. Nesmí vést k tichému použití jiného adresáře.
 
 ### Formát skills
 
@@ -421,67 +571,101 @@ Agent se definuje **v kódu** v `AgentPlatform.Hosting/Workflows/`,
 nikoli samostatným souborem v `knowledge/`. Definice určuje:
 
 - projekt workflow, který agenta provádí;
-- soubor s instrukcemi v `knowledge/instructions/`;
-- seznam skills z `knowledge/skills/`;
-- modelový alias v LiteLLM;
+- odkazy na instrukce a skills, vždy s ID zdroje a relativní cestou;
+- model dostupný přes Copilot SDK nebo modelový alias v LiteLLM,
+  podle vybraného workflow;
 - povolené nástroje.
 
 Obsah promptu v kódu není. Systémový prompt je v Markdownu
-v `knowledge/instructions/<název-agenta>.md`, pravidla jsou ve skills.
+v `instructions/<název-agenta>.md` vybraného zdroje, pravidla jsou ve skills.
 
 Koncepční podoba (nejde o hotové API):
 
 ```text
 ReviewWorkflowRegistration:
 
+  knowledge = KnowledgeSources(
+      repo   = configured-repo-knowledge-directory,
+      shared = configured-external-knowledge-directory
+  )
+
   agent = AgentDefinition(
       name         = react-reviewer,
-      instructions = instructions/react-reviewer.md,
-      skills       = [react-typed-props],
-      model        = llama-local,
+      instructions = shared:instructions/react-reviewer.md,
+      skills       = [shared:skills/react-typed-props],
+      model        = configured-copilot-model,
       tools        = []
   )
 
-  AddReviewWorkflow(
-      project   = review-langgraph-python,
+  AddCopilotReviewWorkflow(
+      project   = review-copilot-sdk-typescript,
       agent     = agent,
-      llm       = shared.litellm,
-      knowledge = knowledge/   # read-only
+      knowledge = knowledge   # read-only zdroje
   )
 ```
 
 Registrace předá definici agenta workflow přes environment variables
-(cesta ke znalostem, instrukce, skills, modelový alias, endpoint LiteLLM).
+(ID a cesty zdrojů, odkazy na instrukce a skills, model a povolené
+nástroje). LangGraph workflow navíc dostane endpoint LiteLLM.
+Zápis `shared:cesta` je pouze konceptuální označení odkazu, nikoli
+nový formát workspace manifestu.
 
 ### Loader
 
 Loader v konkrétním workflow:
 
 1. převezme definici agenta z konfigurace od AppHostu;
-2. načte instrukce a skills a ověří frontmatter skills
+2. vyhledá vybrané zdroje podle ID a ověří jejich adresáře;
+3. načte instrukce a skills a ověří frontmatter skills
    a existenci odkazovaných souborů;
-3. sestaví instrukce a manifest skills;
-4. ověří povolené nástroje;
-5. předá výsledek frameworkovému adaptéru.
+4. zaznamená cesty a obsahové hashe skutečně načtených souborů;
+5. sestaví instrukce a seznam vybraných skills;
+6. ověří povolené nástroje;
+7. předá výsledek konkrétnímu workflow/runtime.
 
-AppHost pouze určí, **jakou verzi znalostí a jakou definici agenta má
-workflow použít**. Nerozhoduje o obsahu promptu.
+AppHost určí, **jaké zdroje, instrukce, skills a definici agenta má
+workflow použít**. Nerozhoduje o obsahu promptu. V první verzi se
+načítá aktuální lokální obsah, nikoli vybraný Git commit.
 
 ### Předání do workflow
 
-**Rozhodnutí:** při lokálním vývoji se adresář `knowledge/` předává
-jako **read-only mount**.
+**Rozhodnutí:** při lokálním vývoji se vybrané adresáře knowledge,
+včetně externích zdrojů, předávají pouze pro čtení.
 
-- Workflow v kontejneru dostane `knowledge/` připojený jen pro čtení.
-- Workflow spuštěné jako proces na hostiteli čte `knowledge/` přímo
-  z repozitáře; zápis do něj nesmí provádět.
-- Cestu ke znalostem předává AppHost konfigurací.
+- Workflow v kontejneru dostane každý potřebný zdroj připojený
+  jako read-only mount a používá jeho cestu uvnitř kontejneru.
+- Workflow spuštěné jako proces na hostiteli čte zdroje přímo
+  z nastavených adresářů; zápis do nich nesmí provádět.
+- Mapování ID zdrojů na cesty pro daný proces či kontejner předává
+  AppHost konfigurací.
 
-Mount poskytuje rychlé změny, ale nezaručuje reprodukovatelnost.
-Běh proto zaznamená verzi nebo hash načtených instrukcí a skills.
+Read-only mount nebrání změnám zdroje z editoru na hostiteli.
+První verze nevytváří neměnný snapshot celého knowledge projektu;
+obsahové hashe identifikují načtené texty, ale samy neumožňují
+obnovit celý původní zdroj. Za běhu znalosti znovu nenačítáme.
 
 Přibalení znalostí do image nebo samostatný verzovaný balíček znalostí
 řešíme až mimo lokální vývoj.
+
+### Git verze: odloženo
+
+Git SHA **není součástí první verze ani podmínkou obou review řezů**.
+Zdroj nemusí být Git repository a lokální změny se neodmítají.
+
+Později lze pro každý zdroj evidovat plnou Git commit SHA a cestu
+uvnitř repository. Při zavedení bude nutné výslovně řešit necommitnuté
+a nesledované soubory: samotná SHA neidentifikuje jejich obsah.
+Konkrétní způsob zamykání a obnovení verzí zatím nenavrhujeme.
+
+### Uložení knowledge v databázi
+
+Pro POC databázi pro obsah knowledge nezavádíme. Soubory lze přímo
+editovat, verzovat a udržovat společně se scripts, references a assets.
+
+Databáze může později pomoci jako katalog metadat a vyhledávací index
+nad těmito zdroji. Přesun obsahu do databáze by navíc vyžadoval vlastní
+verzování, export a správu doprovodných souborů; pro nynější řezy
+není potřebný.
 
 ---
 
@@ -549,7 +733,8 @@ nezávislá infrastruktura.
 - **Porty:** dynamické nebo odlišné porty na hostiteli pro AppHosty,
   dashboardy a služby workflow.
 - **Model:** llama.cpp a LiteLLM musí mít nastavenou kapacitu,
-  timeouty a případně frontu či omezení souběhu.
+  timeouty a případně frontu či omezení souběhu pro lokální flows.
+  Copilot SDK má vlastní limity dostupného modelu a služby.
 - **Qdrant:** správná izolace kolekcí, datasetů a práv;
   nelze míchat nekompatibilní embedding modely.
 - **Stav workflow:** každý běh musí mít vlastní identifikátor
@@ -562,14 +747,19 @@ nezávislá infrastruktura.
   infrastrukturu používanou ostatními.
 
 Spustit více flow současně je technicky možné, ale jejich skutečná
-paralelní propustnost závisí zejména na kapacitě lokálního modelu.
+paralelní propustnost závisí na kapacitě a limitech použitého modelu.
 Počet spuštěných flow se nerovná počtu současně obsloužených inferencí.
 
 ---
 
-## 11. První ověřovací milník
+## 11. Ověřovací milník sdílené infrastruktury
 
-Než začneme stavět celé agentní workflow:
+Tento milník ověřuje infrastrukturu pro další flows. Neblokuje první
+Copilot SDK review, které sdílené služby nepotřebuje. Druhý review řez
+vyžaduje jen kontroly LiteLLM a jeho modelového backendu z kapitoly 7;
+Qdrant a dva AppHosty nejsou podmínkou jeho dokončení.
+
+Úplné ověření sdílené infrastruktury:
 
 1. Existující Compose pro LiteLLM se spustí nebo znovu použije.
 2. Qdrant se spustí nebo znovu použije bez duplicit.
@@ -587,7 +777,7 @@ Než začneme stavět celé agentní workflow:
 
 ## 12. Další flows
 
-Flows plánované po prvním řezu `review`.
+Flows plánované po obou review řezech.
 
 ### `local-research`
 
@@ -686,7 +876,8 @@ používané jiným AppHostem.
 5. Uložit embedding, text a metadata do Qdrantu.
 6. Zaznamenat verzi indexu a konfigurace.
 
-Pro první řez stačí lokální Markdown dokumenty v testovacím datasetu.
+Pro první verzi `local-research` stačí lokální Markdown dokumenty
+v testovacím datasetu.
 
 ##### Metadata každého chunku
 
@@ -713,8 +904,8 @@ Minimálně:
 
 ##### Vektorová databáze
 
-Pro první řez je **Qdrant jedinou implementací**. Až podle zkušeností
-má smysl vyhodnotit pgvector nebo MongoDB Atlas Vector Search.
+Pro první verzi `local-research` je **Qdrant jedinou implementací**.
+Až podle zkušeností má smysl vyhodnotit pgvector nebo MongoDB Atlas Vector Search.
 
 Nebudovat zatím abstrakci, která slibuje, že všechny databáze budou mít
 stejné chování, filtrování a relevanci.
@@ -770,4 +961,4 @@ cestu v souborovém systému.
   ani oprávnění nástrojů.
 - Pokud se server zpřístupní mimo lokální prostředí, je potřeba řešit
   autentizaci, autorizaci a šifrovaný transport.
-- Pro první řez stačí jeden povolený lokální korpus.
+- Pro první verzi `local-research` stačí jeden povolený lokální korpus.
