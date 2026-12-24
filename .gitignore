@@ -17,3 +17,7 @@ ai/.chroma/
 node_modules/
 dist/
 .aspire/
+**/bin/Debug/
+**/obj/
+apphosts/extensions/AgentPlatform.Aspire.Hosting/obj
+
