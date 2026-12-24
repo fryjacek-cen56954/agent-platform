@@ -1,5 +1,4 @@
 schema: spec-driven
-
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.
@@ -8,6 +7,13 @@ schema: spec-driven
 #   context: |
 #     Designs and tasks must cover Windows, macOS, and Linux
 #     Write all artifacts in Spanish
+
+context: |
+  Designs and tasks must cover macOS
+  Write all artifacts in Czech
+  Infrastructure engine is Aspire with containers on Podman
+  Primary languages for Aspire is C#
+
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
