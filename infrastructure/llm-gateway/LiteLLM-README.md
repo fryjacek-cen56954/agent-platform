@@ -353,18 +353,19 @@ AppHost pouze registruje sdílený custom resource; OpenAI-kompatibilní API
 (`/v1`) i `/health/readiness` poskytuje LiteLLM běžící uvnitř stacku. Spuštění
 nebo zastavení AppHostu Compose nerestartuje.
 
-Před spuštěním AppHostu ověř, že LiteLLM Compose běží. Z kořene repozitáře
-přejdi do `apphosts/AgentPlatform.AppHost` a načti master key z `pass` do procesu
-AppHostu:
+Před spuštěním AppHostu ověř, že LiteLLM Compose běží. Aspire extension při
+startu sama načte první řádek položky `ai/litellm/master-key` z `pass` pro
+readiness kontrolu. Klíč není nutné exportovat do shellu. Z kořene repozitáře
+spusť AppHost:
 
 ```zsh
 cd apphosts/AgentPlatform.AppHost
-LITELLM_MASTER_KEY="$(get_env_variable LITELLM_MASTER_KEY ai/litellm/master-key)" \
-LLM_GATEWAY_ALL_MODELS_KEY="$(get_env_variable LLM_GATEWAY_ALL_MODELS_KEY ai/litellm/all-models-key)" \
-    aspire run
+aspire run
 ```
 
-Hodnoty se předávají pouze v prostředí procesu AppHostu; neukládej je do
+Při použití `AddLlmGatewayAllModelsKey()` je nadále nutné předat modelový klíč
+`LLM_GATEWAY_ALL_MODELS_KEY` procesu AppHostu, například pomocí
+`get_env_variable` a položky `ai/litellm/all-models-key`. Klíče neukládej do
 `appsettings.json`, `.env` ani do zdrojového kódu. `LITELLM_MASTER_KEY` používá
 AppHost pouze pro readiness kontrolu. Modelové klienty dostanou přes Aspire
 resource reference proměnné `LLM_GATEWAY_BASE_URL` a
@@ -431,13 +432,14 @@ aspire wait llm-gateway --status healthy
 aspire describe llm-gateway --format Json
 ```
 
-Chybějící klíč nebo nedostupný endpoint se zobrazí jako unhealthy bez vypsání
-klíče. Pro bezpečný test nedostupnosti neměň ani nezastavuj sdílený Compose
+Chybějící nebo nedostupná položka `ai/litellm/master-key` v `pass` se zobrazí
+jako unhealthy bez vypsání klíče; po zpřístupnění položky AppHost restartuj, aby
+ji znovu načetl. Nedostupný endpoint se také zobrazí jako unhealthy. Pro
+bezpečný test nedostupnosti neměň ani nezastavuj sdílený Compose
 stack; spusť pouze AppHost s neplatnou testovací URL:
 
 ```zsh
 LLM_GATEWAY_BASE_URL=http://127.0.0.1:1/v1 \
-LITELLM_MASTER_KEY="$(get_env_variable LITELLM_MASTER_KEY ai/litellm/master-key)" \
     aspire run
 ```
 

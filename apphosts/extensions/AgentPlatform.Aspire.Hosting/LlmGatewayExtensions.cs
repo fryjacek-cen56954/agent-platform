@@ -40,15 +40,35 @@ public static class LlmGatewayExtensions
     public static IResourceBuilder<AgentPlatform.Aspire.Hosting.LlmGatewayResource> AddLlmGateway(
         this IDistributedApplicationBuilder builder,
         string name,
-        Uri apiBaseUrl)
+        Uri apiBaseUrl) =>
+        AddLlmGateway(builder, name, apiBaseUrl, PassSecretReader.ReadLiteLlmMasterKey);
+
+    internal static IResourceBuilder<AgentPlatform.Aspire.Hosting.LlmGatewayResource> AddLlmGateway(
+        this IDistributedApplicationBuilder builder,
+        string name,
+        Uri apiBaseUrl,
+        Func<string> readMasterKey)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(apiBaseUrl);
+        ArgumentNullException.ThrowIfNull(readMasterKey);
 
         var resource = new AgentPlatform.Aspire.Hosting.LlmGatewayResource(name, apiBaseUrl);
         var healthCheckName = $"{name}-readiness";
-        var masterKey = Environment.GetEnvironmentVariable("LITELLM_MASTER_KEY");
+        string? masterKey;
+        string? keyError = null;
+        try
+        {
+            masterKey = readMasterKey();
+            if (string.IsNullOrWhiteSpace(masterKey))
+                throw new InvalidOperationException("Master key is empty.");
+        }
+        catch (InvalidOperationException)
+        {
+            masterKey = null;
+            keyError = $"LITELLM_MASTER_KEY could not be read from pass ({PassSecretReader.LiteLlmMasterKeyPath}).";
+        }
 
         builder.Services.AddHttpClient(healthCheckName, client =>
         {
@@ -60,7 +80,8 @@ public static class LlmGatewayExtensions
             serviceProvider => new AgentPlatform.Aspire.Hosting.LlmGatewayReadinessHealthCheck(
                 serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient(healthCheckName),
                 resource.ReadinessUrl,
-                masterKey),
+                masterKey,
+                missingMasterKeyReason: keyError),
             failureStatus: HealthStatus.Unhealthy,
             tags: ["ready"],
             timeout: TimeSpan.FromSeconds(10)));

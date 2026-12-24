@@ -3,11 +3,65 @@ using Aspire.Hosting.ApplicationModel;
 using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 
 namespace AgentPlatform.Aspire.Hosting.Tests;
 
 public sealed class LlmGatewayResourceModelTests
 {
+    [Fact]
+    public async Task GatewayReadinessUsesMasterKeyProvidedByPassReader()
+    {
+        const string key = "synthetic-master-key";
+        var calls = 0;
+        var builder = DistributedApplication.CreateBuilder();
+        builder.AddLlmGateway("llm-gateway", new Uri("http://localhost:4100/v1"), () =>
+        {
+            calls++;
+            return key;
+        });
+        var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            Assert.Equal(new AuthenticationHeaderValue("Bearer", key), request.Headers.Authorization);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"status\":\"healthy\",\"db\":\"connected\"}")
+            });
+        });
+        using var client = new HttpClient(handler);
+        builder.Services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(client));
+        using var provider = builder.Services.BuildServiceProvider();
+        var registration = provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
+            .Single(item => item.Name == "llm-gateway-readiness");
+        var result = await registration.Factory(provider).CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(1, calls);
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+        Assert.DoesNotContain(key, result.Description ?? "");
+    }
+
+    [Fact]
+    public async Task PassFailureLeavesGatewayVisibleAndReportsUnhealthyWithoutLeakingDetails()
+    {
+        var builder = DistributedApplication.CreateBuilder();
+        var gateway = builder.AddLlmGateway("llm-gateway", new Uri("http://localhost:4100/v1"),
+            () => throw new InvalidOperationException("synthetic-secret-error"));
+        using var client = new HttpClient(new StubHttpMessageHandler((_, _) =>
+            throw new InvalidOperationException("Request should not be sent.")));
+        builder.Services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(client));
+        using var provider = builder.Services.BuildServiceProvider();
+        var registration = provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
+            .Single(item => item.Name == "llm-gateway-readiness");
+        var result = await registration.Factory(provider).CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal("llm-gateway", gateway.Resource.Name);
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+        Assert.Contains("ai/litellm/master-key", result.Description);
+        Assert.DoesNotContain("synthetic-secret-error", result.Description);
+    }
+
     [Fact]
     public async Task GatewayResourceHasReadinessCheckAndConsumerWaitsForHealthyState()
     {
@@ -16,7 +70,8 @@ public sealed class LlmGatewayResourceModelTests
 
         var gateway = builder.AddLlmGateway(
             "llm-gateway",
-            new Uri("http://localhost:4100/v1"));
+            new Uri("http://localhost:4100/v1"),
+            () => "test-master-key");
         var virtualKey = builder.AddLlmGatewayAllModelsKey();
         var consumer = builder.AddExecutable("consumer", "/usr/bin/true", ".")
             .WithLlmGateway(gateway, virtualKey);
@@ -57,7 +112,7 @@ public sealed class LlmGatewayResourceModelTests
     public void NonSecretVirtualKeyParameterIsRejected()
     {
         var builder = DistributedApplication.CreateBuilder();
-        var gateway = builder.AddLlmGateway("llm-gateway", new Uri("http://localhost:4100/v1"));
+        var gateway = builder.AddLlmGateway("llm-gateway", new Uri("http://localhost:4100/v1"), () => "test-master-key");
         var key = builder.AddParameter("not-secret-key", "test-value", secret: false);
         var service = builder.AddExecutable("consumer", "/usr/bin/true", ".");
 
@@ -70,7 +125,7 @@ public sealed class LlmGatewayResourceModelTests
     public void OptionalVirtualKeyParameterIsRejected()
     {
         var builder = DistributedApplication.CreateBuilder();
-        var gateway = builder.AddLlmGateway("llm-gateway", new Uri("http://localhost:4100/v1"));
+        var gateway = builder.AddLlmGateway("llm-gateway", new Uri("http://localhost:4100/v1"), () => "test-master-key");
         var key = builder.AddParameter("optional-key", "test-value", secret: true).AsOptional();
         var service = builder.AddExecutable("consumer", "/usr/bin/true", ".");
 
@@ -132,5 +187,10 @@ public sealed class LlmGatewayResourceModelTests
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken) => sendAsync(request, cancellationToken);
+    }
+
+    private sealed class StubHttpClientFactory(HttpClient client) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => client;
     }
 }

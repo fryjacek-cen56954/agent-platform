@@ -29,6 +29,6 @@
 
 ## 5. Integrační ověření
 
-- [ ] 5.1 Spustit integrační test MCP požadavku přes Aspire proti izolovanému dvojníkovi API/prohlížeče; ověřit jednu stránku podle ID a URL, metadata, volitelné uložení, autorizaci a propagaci chyb bez kontaktu se skutečnou Confluence.
-- [ ] 5.2 Prověřit logy a diagnostiku úspěšných i chybových testů pomocí syntetických sentinelů; ověřit, že neobsahují cookies, autorizační hodnoty, MCP secret ani obsah stránky.
-- [ ] 5.3 Spustit související testy a build, zaznamenat jejich výsledek a výslovně uvést, že podpora Markdown API a browser relace na cílovém tenantu nebyla ověřena; netestovat na reprezentativní skutečné stránce.
+- [x] 5.1 Spustit integrační test MCP požadavku přes Aspire proti izolovanému dvojníkovi API/prohlížeče; ověřit jednu stránku podle ID a URL, metadata, volitelné uložení, autorizaci a propagaci chyb bez kontaktu se skutečnou Confluence.
+- [x] 5.2 Prověřit logy a diagnostiku úspěšných i chybových testů pomocí syntetických sentinelů; ověřit, že neobsahují cookies, autorizační hodnoty, MCP secret ani obsah stránky.
+- [x] 5.3 Spustit související testy a build, zaznamenat jejich výsledek a výslovně uvést, že podpora Markdown API a browser relace na cílovém tenantu nebyla ověřena; netestovat na reprezentativní skutečné stránce.

@@ -14,6 +14,7 @@ public sealed class AspireIntegrationTests
     [Trait("Category", "Integration")]
     public async Task AspireHostsMcpAgainstFakeCdpWithoutLeakingSensitiveValues()
     {
+        if (OperatingSystem.IsWindows()) return;
         const string key = "synthetic-mcp-key-sentinel";
         const string content = "synthetic-page-content-sentinel";
         var root = Path.GetFullPath("../../../../../", AppContext.BaseDirectory);
@@ -22,20 +23,42 @@ public sealed class AspireIntegrationTests
         var testHost = Path.Combine(hostDirectory, "apphost.cs");
         Directory.CreateDirectory(hostDirectory);
         File.Copy(Path.Combine(root, "apphosts", "AgentPlatform.AppHost", "apphost.cs"), testHost);
-        Directory.CreateSymbolicLink(Path.Combine(outputDirectory, "apphosts", "extensions"), Path.Combine(root, "apphosts", "extensions"));
-        Directory.CreateSymbolicLink(Path.Combine(outputDirectory, "services"), Path.Combine(root, "services"));
+        File.Copy(Path.Combine(root, "apphosts", "AgentPlatform.AppHost", "atlassian-confluence.json"),
+            Path.Combine(hostDirectory, "atlassian-confluence.json"));
+        CopyProject(Path.Combine(root, "apphosts", "extensions", "AgentPlatform.Aspire.Hosting"),
+            Path.Combine(outputDirectory, "apphosts", "extensions", "AgentPlatform.Aspire.Hosting"));
+        CopyProject(Path.Combine(root, "services", "AtlassianConfluence"),
+            Path.Combine(outputDirectory, "services", "AtlassianConfluence"));
         Directory.CreateDirectory(outputDirectory);
+        var fakePassDirectory = Path.Combine(outputDirectory, "fake-pass");
+        Directory.CreateDirectory(fakePassDirectory);
+        var fakePass = Path.Combine(fakePassDirectory, "pass");
+        await File.WriteAllTextAsync(fakePass, """
+            #!/bin/sh
+            [ "$1" = "show" ] || exit 1
+            printf '%s\n' "$2" >> "$FAKE_PASS_CALLS"
+            case "$2" in
+              agent-platform/atlassian/confluence/mcp-key) printf 'synthetic-mcp-key-sentinel\n' ;;
+              ai/litellm/master-key) printf 'synthetic-gateway-key-sentinel\n' ;;
+              *) exit 1 ;;
+            esac
+            """);
+        File.SetUnixFileMode(fakePass, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         using var cdp = new FakeCdp(content);
         int? appHostPid = null;
         try
         {
             var environment = new Dictionary<string, string>
             {
-                ["Parameters__atlassian-confluence-mcp-key"] = key,
+                ["Parameters__atlassian-confluence-mcp-key"] = "synthetic-stale-key",
+                ["PATH"] = fakePassDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
+                ["PASSWORD_STORE_DIR"] = Path.Combine(outputDirectory, "empty-password-store"),
+                ["FAKE_PASS_CALLS"] = Path.Combine(outputDirectory, "pass-calls.txt"),
                 ["CONFLUENCE_DEBUG_PORT"] = cdp.Port.ToString(),
-                ["CONFLUENCE_HOST"] = "example.atlassian.net"
+                ["CONFLUENCE_HOST"] = "example.atlassian.net",
+                ["LLM_GATEWAY_BASE_URL"] = "http://127.0.0.1:1/v1"
             };
-            var launch = await AspireAsync(hostDirectory, environment, "run", "--apphost", testHost,
+            var launch = await AspireAsync(outputDirectory, environment, "run", "--apphost", testHost,
                 "--detach", "--isolated", "--format", "json", "--non-interactive", "--nologo");
             Assert.True(launch.ExitCode == 0, $"Aspire start failed ({launch.ExitCode}): {launch.Error}");
             using (var started = JsonDocument.Parse(launch.Output))
@@ -44,6 +67,9 @@ public sealed class AspireIntegrationTests
             var wait = await AspireAsync(hostDirectory, null, "wait", "atlassian-confluence", "--apphost", testHost,
                 "--status", "up", "--timeout", "90", "--non-interactive", "--nologo");
             Assert.Equal(0, wait.ExitCode);
+            var passCalls = await File.ReadAllLinesAsync(Path.Combine(outputDirectory, "pass-calls.txt"));
+            Assert.Contains("agent-platform/atlassian/confluence/mcp-key", passCalls);
+            Assert.Contains("ai/litellm/master-key", passCalls);
             var describe = await AspireAsync(hostDirectory, null, "describe", "atlassian-confluence", "--apphost", testHost,
                 "--format", "json", "--non-interactive", "--nologo");
             Assert.Equal(0, describe.ExitCode);
@@ -52,6 +78,11 @@ public sealed class AspireIntegrationTests
             var resource = description.RootElement.GetProperty("resources")[0];
             var url = resource.GetProperty("urls")[0].GetProperty("url").GetString()!;
             Assert.Equal(JsonValueKind.Null, resource.GetProperty("environment").GetProperty("CONFLUENCE_MCP_KEY").ValueKind);
+            Assert.Equal("false", resource.GetProperty("environment").GetProperty("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT").GetString());
+            var gateway = await AspireAsync(hostDirectory, null, "describe", "llm-gateway", "--apphost", testHost,
+                "--format", "json", "--non-interactive", "--nologo");
+            Assert.Equal(0, gateway.ExitCode);
+            Assert.False(gateway.Output.Contains("synthetic-gateway-key-sentinel", StringComparison.Ordinal));
 
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
             HttpResponseMessage? unauthorizedResponse = null;
@@ -72,6 +103,8 @@ public sealed class AspireIntegrationTests
             using var unauthorized = unauthorizedResponse;
             Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
             client.DefaultRequestHeaders.Add("X-Api-Key", key);
+            client.DefaultRequestHeaders.Add("Authorization", "Bearer synthetic-auth-header-sentinel");
+            client.DefaultRequestHeaders.Add("Cookie", "session=synthetic-cookie-sentinel");
             client.DefaultRequestHeaders.Add("Accept", "application/json, text/event-stream");
 
             using var initialize = await PostAsync(client, url, """
@@ -94,8 +127,16 @@ public sealed class AspireIntegrationTests
             using var saved = await PostAsync(client, url, request);
             Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
             var savedText = await saved.Content.ReadAsStringAsync();
-            Assert.Contains(content, savedText);
-            Assert.Contains("created", savedText);
+            using (var result = ParseToolResult(savedText))
+            {
+                var page = result.RootElement.GetProperty("page");
+                Assert.Equal("12345", page.GetProperty("id").GetString());
+                Assert.Equal("Synthetic page", page.GetProperty("title").GetString());
+                Assert.Equal(2, page.GetProperty("version").GetInt32());
+                Assert.Equal("https://example.atlassian.net/wiki/spaces/X/pages/12345/Test", page.GetProperty("url").GetString());
+                Assert.Equal("# " + content, page.GetProperty("markdown").GetString());
+                Assert.Equal("created", result.RootElement.GetProperty("savedFile").GetProperty("status").GetString());
+            }
             Assert.Equal("# " + content, await File.ReadAllTextAsync(target));
 
             using var byUrl = await PostAsync(client, url, """
@@ -116,6 +157,22 @@ public sealed class AspireIntegrationTests
             Assert.DoesNotContain(key, logs.Output);
             Assert.DoesNotContain(content, logs.Output);
             Assert.DoesNotContain("synthetic-error-body-sentinel", logs.Output);
+            Assert.DoesNotContain("synthetic-cookie-sentinel", logs.Output);
+            Assert.DoesNotContain("synthetic-auth-header-sentinel", logs.Output);
+            Assert.DoesNotContain("synthetic-gateway-key-sentinel", logs.Output);
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            foreach (var kind in new[] { "logs", "spans", "traces" })
+            {
+                var telemetry = await AspireAsync(hostDirectory, null, "otel", kind, "--apphost", testHost,
+                    "--format", "json", "--non-interactive", "--nologo");
+                Assert.True(telemetry.ExitCode == 0, $"OTel {kind} failed ({telemetry.ExitCode}): {telemetry.Error}");
+                Assert.False(telemetry.Output.Contains(key, StringComparison.Ordinal));
+                Assert.False(telemetry.Output.Contains(content, StringComparison.Ordinal));
+                Assert.False(telemetry.Output.Contains("synthetic-error-body-sentinel", StringComparison.Ordinal));
+                Assert.False(telemetry.Output.Contains("synthetic-cookie-sentinel", StringComparison.Ordinal));
+                Assert.False(telemetry.Output.Contains("synthetic-auth-header-sentinel", StringComparison.Ordinal));
+                Assert.False(telemetry.Output.Contains("synthetic-gateway-key-sentinel", StringComparison.Ordinal));
+            }
         }
         finally
         {
@@ -130,6 +187,22 @@ public sealed class AspireIntegrationTests
 
     private static Task<HttpResponseMessage> PostAsync(HttpClient client, string url, string json) =>
         client.PostAsync(url, new StringContent(json, Encoding.UTF8, "application/json"));
+
+    private static JsonDocument ParseToolResult(string response)
+    {
+        var data = response.Split('\n').FirstOrDefault(line => line.StartsWith("data:", StringComparison.Ordinal));
+        using var outer = JsonDocument.Parse(data is null ? response : data[5..].Trim());
+        var text = outer.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+        return JsonDocument.Parse(text);
+    }
+
+    private static void CopyProject(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var pattern in new[] { "*.cs", "*.csproj" })
+            foreach (var file in Directory.GetFiles(source, pattern))
+                File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
+    }
 
     private static async Task<(int ExitCode, string Output, string Error)> AspireAsync(
         string workdir, Dictionary<string, string>? environment, params string[] arguments)

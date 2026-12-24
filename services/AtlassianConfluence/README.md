@@ -15,11 +15,31 @@ profile="$(mktemp -d "${TMPDIR%/}/confluence-mcp.XXXXXX")"
   --no-first-run "https://csas.atlassian.net/wiki/spaces/"
 ```
 
-V otevřeném okně se přihlaste běžným způsobem a ponechte záložku na stejném HTTPS hostiteli otevřenou. Server používá port 9331, pokud `CONFLUENCE_DEBUG_PORT` neurčuje jiný. AppHost používá výchozí `CONFLUENCE_HOST=csas.atlassian.net`; při změně musí být hodnota hostname bez schématu a cesty.
+V otevřeném okně se přihlaste běžným způsobem a ponechte záložku na stejném HTTPS hostiteli otevřenou. Server používá port 9331, pokud konfigurace neurčuje jiný. Hostitel musí být hostname bez schématu a cesty.
 
 Pokud relace vyprší, znovu se přihlaste v tomto okně; server žádné heslo ani cookies nepožaduje. Po práci ukončete právě toto okno Chrome a bezpečně odstraňte vytvořený dočasný profil uložený v proměnné `profile`. Nesmažte svůj běžný prohlížečový profil.
 
 **Pozor:** CDP port není autentizovaný. Každý místní proces, který k němu má přístup, může ovládat přihlášený prohlížeč. Samostatný profil nenechávejte běžet déle, než je nutné; ochrana MCP klíčem CDP port nechrání.
+
+## Spuštění přes Aspire
+
+Aspire vyžaduje samostatný secret parametr `atlassian-confluence-mcp-key`. **Není to Atlassian token:** chrání místní MCP endpoint před neautorizovaným voláním jinými procesy. To je důležité, protože server může číst stránky vašimi právy a na požádání zapisovat či přepisovat soubory dostupné jeho procesu. Stejnou hodnotu potřebuje důvěryhodný MCP klient v hlavičce `X-Api-Key`. Klíč nechrání samostatný CDP port a nenahrazuje přihlášení do Atlassianu.
+
+Aspire extension při startu automaticky načte první řádek položky `agent-platform/atlassian/confluence/mcp-key` z `pass` a předá jej serveru jako secret. Klíč nevkládejte do chatu ani do verzovaného souboru. Z kořene repozitáře spusťte:
+
+```sh
+aspire run --apphost apphosts/AgentPlatform.AppHost/apphost.cs
+```
+
+Pokud `pass` není dostupný, položka chybí, je prázdná nebo její načtení selže, AppHost ohlásí chybu bez výpisu hodnoty a nepoužije náhradní klíč. Přístup k `pass` může vyžadovat odemknutí GPG; časový limit načítání je dvě minuty. Proměnné prostředí serveru mohou být přístupné procesům s dostatečnými oprávněními na počítači. Endpoint `/mcp` je uveden u resource v dashboardu.
+
+## Konfigurace
+
+Netajná nastavení jsou v `apphosts/AgentPlatform.AppHost/atlassian-confluence.json`. Aspire extension je načítá při startu; stejnojmenné proměnné prostředí AppHostu mají přednost. `CONFLUENCE_HOST` je ve výchozím stavu `csas.atlassian.net` a `CONFLUENCE_DEBUG_PORT` je `9331`.
+
+`CONFLUENCE_DEFAULT_FILE_PATH` nastavte na úplnou cestu včetně názvu souboru, pokud má mít volitelné ukládání výchozí cíl. Při hodnotě `null` musí klient při požadavku na uložení zadat vlastní úplnou cestu. MCP klíč do JSON souboru nepatří.
+
+Port MCP endpointu přiděluje Aspire automaticky; není součástí tohoto souboru. Podle nastaveného `CONFLUENCE_DEBUG_PORT` upravte případně také port v příkazu pro spuštění prohlížeče.
 
 ## Offline testy
 
@@ -28,6 +48,8 @@ Testy používají umělá data a místní testovací servery; neověřují př�
 ```sh
 dotnet test services/AtlassianConfluence.Tests/AtlassianConfluence.Tests.csproj
 ```
+
+Poslední lokální ověření: 63 testů serveru a 21 testů Aspire extension prošlo; build `apphosts/AgentPlatform.AppHost/apphost.cs` prošel. Integrační test spouští izolovanou kopii AppHostu, umělý `pass` a umělý CDP server. Podpora Markdown API a přístup přes prohlížečovou relaci na cílovém tenantu nebyly ověřeny; reprezentativní skutečná stránka nebyla testována.
 
 ## Limity
 

@@ -12,7 +12,8 @@ public sealed class LlmGatewayReadinessHealthCheck(
     HttpClient httpClient,
     Uri readinessUrl,
     string? masterKey,
-    TimeSpan? requestTimeout = null) : IHealthCheck
+    TimeSpan? requestTimeout = null,
+    string? missingMasterKeyReason = null) : IHealthCheck
 {
     private readonly TimeSpan _requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(5);
 
@@ -22,7 +23,7 @@ public sealed class LlmGatewayReadinessHealthCheck(
     {
         if (string.IsNullOrWhiteSpace(masterKey))
         {
-            return HealthCheckResult.Unhealthy("LITELLM_MASTER_KEY is not configured.");
+            return HealthCheckResult.Unhealthy(missingMasterKeyReason ?? "LITELLM_MASTER_KEY is not configured.");
         }
 
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
