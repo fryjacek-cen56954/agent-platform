@@ -345,3 +345,102 @@ i seznam volumes se musí zachovat a kontrola endpointů znovu projít.
 - Odstraněné `litellm_postgres_data` tímto postupem obnovit nelze. Databáze gateway
   je po celou dobu v `llm-gateway_postgres_data`.
 - Oba klíče se i při návratu načítají z `pass`. Salt key se neregeneruje.
+
+## Aspire AppHost a readiness LiteLLM
+
+Compose stack `llm-gateway` zůstává samostatným vlastníkem životního cyklu. Aspire
+AppHost pouze registruje sdílený custom resource; OpenAI-kompatibilní API
+(`/v1`) i `/health/readiness` poskytuje LiteLLM běžící uvnitř stacku. Spuštění
+nebo zastavení AppHostu Compose nerestartuje.
+
+Před spuštěním AppHostu ověř, že LiteLLM Compose běží. Z kořene repozitáře
+přejdi do `apphosts/AgentPlatform.AppHost` a načti master key z `pass` do procesu
+AppHostu:
+
+```zsh
+cd apphosts/AgentPlatform.AppHost
+LITELLM_MASTER_KEY="$(get_env_variable LITELLM_MASTER_KEY ai/litellm/master-key)" \
+LLM_GATEWAY_ALL_MODELS_KEY="$(get_env_variable LLM_GATEWAY_ALL_MODELS_KEY ai/litellm/all-models-key)" \
+    aspire run
+```
+
+Hodnoty se předávají pouze v prostředí procesu AppHostu; neukládej je do
+`appsettings.json`, `.env` ani do zdrojového kódu. `LITELLM_MASTER_KEY` používá
+AppHost pouze pro readiness kontrolu. Modelové klienty dostanou přes Aspire
+resource reference proměnné `LLM_GATEWAY_BASE_URL` a
+`LLM_GATEWAY_ALL_MODELS_KEY`; master key do nich Aspire nepředá.
+
+Extension vytvoří virtual key parametr bezpečně přes helper a odmítne chybějící
+hodnotu už při sestavování AppHostu:
+
+```csharp
+var llmGateway = builder.AddLlmGateway("llm-gateway", new Uri("http://localhost:4100/v1"));
+var allModelsKey = builder.AddLlmGatewayAllModelsKey();
+builder.AddExecutable("consumer", "dotnet", "../ConsumerService", "run")
+    .WithLlmGateway(llmGateway, allModelsKey);
+```
+
+`AddLlmGatewayAllModelsKey()` načítá `LLM_GATEWAY_ALL_MODELS_KEY` z konfigurace
+procesu jako povinný secret parametr. `WithLlmGateway` odmítne parametr, který
+není označen jako secret nebo je volitelný; tím se zabrání předání nechráněné
+či chybějící hodnoty do služby.
+
+Aspire extension záměrně neposkytuje sdílený runtime LLM klient. Každá služba
+si z env kontraktu nakonfiguruje vlastní SDK nebo HTTP klienta. Příklad pro
+konzumentskou .NET službu používající OpenAI-kompatibilní Chat Completions:
+
+```csharp
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+
+var baseUrl = Environment.GetEnvironmentVariable("LLM_GATEWAY_BASE_URL")
+    ?? throw new InvalidOperationException("LLM_GATEWAY_BASE_URL is required.");
+var apiKey = Environment.GetEnvironmentVariable("LLM_GATEWAY_ALL_MODELS_KEY")
+    ?? throw new InvalidOperationException("LLM_GATEWAY_ALL_MODELS_KEY is required.");
+
+using var client = new HttpClient
+{
+    BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/")
+};
+client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+
+using var response = await client.PostAsJsonAsync("chat/completions", new
+{
+    model = "llama-local",
+    messages = new[] { new { role = "user", content = "Co je LLM?" } }
+});
+response.EnsureSuccessStatusCode();
+var result = await response.Content.ReadAsStringAsync();
+```
+
+Klient posílá API klíč pouze jako Bearer hlavičku požadavku LiteLLM. Nezapisuj
+ho do logů. Pro modely, které podporují pouze Responses API, použij klienta
+konfigurovaného pro endpoint `/responses` místo `/chat/completions`.
+
+Custom resource volá `GET /health/readiness` s hlavičkou
+`Authorization: Bearer <LITELLM_MASTER_KEY>` a kontroluje HTTP 200, JSON
+`status: healthy` a `db: connected`. Health check nevolá žádný model. V Aspire
+Dashboardu se stav `llm-gateway` zobrazí jako healthy nebo unhealthy. Aspire
+služby závislé přes `WaitFor(llmGateway)` zůstanou čekat, dokud kontrola
+neuspěje; AppHost zůstane běžet, aby stav gateway byl viditelný.
+
+Stav z příkazového řádku ověříš ze stejného adresáře:
+
+```zsh
+aspire wait llm-gateway --status healthy
+aspire describe llm-gateway --format Json
+```
+
+Chybějící klíč nebo nedostupný endpoint se zobrazí jako unhealthy bez vypsání
+klíče. Pro bezpečný test nedostupnosti neměň ani nezastavuj sdílený Compose
+stack; spusť pouze AppHost s neplatnou testovací URL:
+
+```zsh
+LLM_GATEWAY_BASE_URL=http://127.0.0.1:1/v1 \
+LITELLM_MASTER_KEY="$(get_env_variable LITELLM_MASTER_KEY ai/litellm/master-key)" \
+    aspire run
+```
+
+Po testu zastav AppHost (`aspire stop`) a spusť jej znovu s výchozí
+`http://localhost:4100/v1` adresou. Nezastavuj ani nerestartuj kvůli tomuto
+testu běžící LiteLLM Compose.

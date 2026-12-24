@@ -2,7 +2,7 @@ model_list:
     - model_name: llama-local
       litellm_params:
           model: openai/llama-local
-          api_base: http://host.containers.internal:8080/v1
+          api_base: http://host.containers.internal:4041/v1
           api_key: local-unused
 
     - model_name: gpt-6-luna

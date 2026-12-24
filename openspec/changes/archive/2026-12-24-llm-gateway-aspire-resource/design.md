@@ -46,9 +46,11 @@ K přenosu z `pass` se použijí runtime proměnné procesu AppHostu a existují
 
 Alternativou je dát master key každé aplikaci. Ta se odmítá, protože master key poskytuje administrativní oprávnění; inference používá virtual key.
 
-### Centrální reference pro OpenAI-kompatibilní klienty
+### Env kontrakt, nikoli sdílený inference klient
 
-`WithReference`/odpovídající helper z projektu v `apphosts/extensions/` předá službě endpoint a `LLM_GATEWAY_ALL_MODELS_KEY`. Extension poskytne společnou konfiguraci klienta tak, aby aplikace nemusela klíč ručně přidávat do každého HTTP požadavku. Požadavek na LiteLLM bude stále obsahovat `Authorization: Bearer <virtual key>`; Aspire není runtime proxy.
+`WithLlmGateway` z projektu v `apphosts/extensions/` předá pouze referencujícím službám proměnné `LLM_GATEWAY_BASE_URL` a `LLM_GATEWAY_ALL_MODELS_KEY`. Aspire ani extension neimplementují/proxyují OpenAI API a nevytvářejí společnou runtime klientskou knihovnu. Každá konzumentská služba si z těchto proměnných nakonfiguruje vlastní OpenAI-kompatibilní SDK nebo HTTP klienta a ten posílá `Authorization: Bearer <virtual key>` LiteLLM. Master key zůstává jen v procesu AppHostu pro readiness.
+
+Extension poskytne `AddLlmGatewayAllModelsKey`, který naváže runtime konfiguraci `LLM_GATEWAY_ALL_MODELS_KEY` na Aspire `ParameterResource` označený `secret: true` a povinný. `WithLlmGateway` odmítne parametr, který není secret nebo není required, ještě před přidáním klíče do prostředí služby. Tím se tajnost a povinná přítomnost virtual key nevkládá jako neověřený předpoklad na každého volajícího.
 
 ## Risks / Trade-offs
 

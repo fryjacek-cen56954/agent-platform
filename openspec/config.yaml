@@ -9,10 +9,7 @@ schema: spec-driven
 #     Write all artifacts in Spanish
 
 context: |
-  Designs and tasks must cover macOS
   Write all artifacts in Czech
-  Infrastructure engine is Aspire with containers on Podman
-  Primary languages for Aspire is C#
 
 
 # Per-artifact rules (optional)
