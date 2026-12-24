@@ -12,9 +12,17 @@ V podman je třeba vytvořit síť "agent-platform-shared" pro komunikaci mezi n
 podman network create agent-platform-shared
 ```
 
-### Test
+## Start a ukončení služby
 
-Vypnout:
+### Start
+
+Doplní nebo nastartuje služby a ponechá běžící kontejnery. Chyba autentizace, obsazený port nebo běžící nepřipravená gateway se zobrazí jako konkrétní problém.
+
+```bash
+podman compose -f litellm-standalone-compose.yaml up -d --no-recreate
+```
+
+### Stop
 
 ```bash
 podman compose -f litellm-standalone-compose.yaml down

@@ -1,3 +1,4 @@
 {
-    "markdown.styles": [".vscode/markdown-preview-light.css"]
+    "markdown.styles": [".vscode/markdown-preview-light.css"],
+    "python.terminal.useEnvFile": true
 }

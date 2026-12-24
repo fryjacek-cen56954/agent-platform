@@ -102,7 +102,7 @@ Pouze dostanou jejich endpointy a ověří jejich dostupnost.
 | ------- | ---------------------- | ------------------------------------------------------------ |
 | LiteLLM | HTTP endpoint odpovídá | požadovaný alias existuje; zvlášť ověřit dostupnost backendu |
 
-## 4. Více Aspire AppHostů
+## Více Aspire AppHostů
 
 Každý AppHost je samostatný projekt v C# a vybírá vlastní kombinaci
 agentních flows a dalších komponent.

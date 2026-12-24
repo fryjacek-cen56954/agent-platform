@@ -5,12 +5,13 @@ model_list:
           api_base: http://host.containers.internal:8080/v1
           api_key: local-unused
 
-    - model_name: copilot
+    - model_name: gpt-6-luna
       litellm_params:
-          model: github_copilot/gpt-5.6-luna
-          extra_headers:
-              Editor-Version: "vscode/1.95.0"
-              Editor-Plugin-Version: "copilot/1.240.0"
+          model: github_copilot/gpt-6-luna
+
+    - model_name: gpt-5.3-codex
+      litellm_params:
+          model: github_copilot/gpt-5.3-codex
 
 litellm_settings:
     callbacks:

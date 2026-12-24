@@ -1,7 +1,8 @@
 # LiteLLM gateway plus a Postgres database that stores models, virtual keys, and spend logs.
 #
-# Compose reads .env from parent directory (Aspire main directory).
-# Keep it: regenerating LITELLM_SALT_KEY makes credentials already stored in the database unreadable.
+# Non-key settings come from the gateway .env, then the repository-root .env.
+# LITELLM_MASTER_KEY and LITELLM_SALT_KEY are supplied by the shell from pass.
+# Preserve the salt value: regenerating it makes stored credentials unreadable.
 services:
     litellm:
         image: litellm/litellm:v1.108.15-lts
@@ -11,6 +12,9 @@ services:
         env_file:
             - ./.env
             - ../../.env
+        environment:
+            LITELLM_MASTER_KEY: "${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY is required}"
+            LITELLM_SALT_KEY: "${LITELLM_SALT_KEY:?LITELLM_SALT_KEY is required}"
         depends_on:
             db:
                 condition: service_healthy
@@ -50,8 +54,9 @@ services:
 
 volumes:
     copilot-auth:
-        name: litellm-copilot-auth
+        name: llm-gateway_copilot_auth
     postgres_data:
+        name: llm-gateway_postgres_data
 
 networks:
     agent-platform-shared:
